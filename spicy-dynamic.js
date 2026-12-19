@@ -1,5 +1,5 @@
 /*!
- * SpicyDynamic v1.0.0
+ * SpicyDynamic v1.1.0
  * Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify
  * Rework of JulienMaille/spicetify-dynamic-theme styled after Spikerko/spicy-lyrics
  * Bundled offline with @kawarp/core — MIT License
@@ -140,13 +140,13 @@
   }
 
   // src/settings.js
-  var SETTINGS_STORAGE_KEY = "spicy-dynamic:settings:v1", BG_MODES = Object.freeze(["dynamic", "static", "color", "off"]), FPS_CAPS = Object.freeze([15, 30, 60]), DEFAULT_SETTINGS = Object.freeze({
+  var SETTINGS_STORAGE_KEY = "spicy-dynamic:settings:v2", BG_MODES = Object.freeze(["dynamic", "static", "color", "off"]), FPS_CAPS = Object.freeze([15, 30, 60]), DEFAULT_SETTINGS = Object.freeze({
     bgMode: "dynamic",
     fpsCap: 30,
     blurPasses: 8,
-    saturation: 1.5,
-    brightness: 0.62,
-    vignette: 0.45,
+    saturation: 1.55,
+    brightness: 0.64,
+    vignette: 0.3,
     musicReactive: !0,
     motionIntensity: 1.4,
     npvCanvasStyle: !0,
@@ -169,7 +169,7 @@
       bgMode,
       fpsCap,
       blurPasses: Math.round(clampNumber(src.blurPasses, 4, 12, DEFAULT_SETTINGS.blurPasses)),
-      saturation: roundTo(clampNumber(src.saturation, 0.8, 2.2, DEFAULT_SETTINGS.saturation), 2),
+      saturation: roundTo(clampNumber(src.saturation, 0.8, 2.4, DEFAULT_SETTINGS.saturation), 2),
       brightness: roundTo(clampNumber(src.brightness, 0.25, 1, DEFAULT_SETTINGS.brightness), 2),
       vignette: roundTo(clampNumber(src.vignette, 0, 1, DEFAULT_SETTINGS.vignette), 2),
       musicReactive: typeof src.musicReactive == "boolean" ? src.musicReactive : DEFAULT_SETTINGS.musicReactive,
@@ -434,12 +434,18 @@
   function isSpicyLyricsActive(doc = globalThis.document) {
     if (!doc || typeof doc.querySelector != "function") return !1;
     try {
+      if (doc.querySelector(".SpicyLyrics_Fullscreen")) return !0;
       let page = doc.querySelector("#SpicyLyricsPage");
       if (page) {
         let style = page.style;
-        if (!(page.hidden === !0 || style?.display === "none" || style?.visibility === "hidden")) return !0;
+        if (!(page.hidden === !0 || style?.display === "none" || style?.visibility === "hidden")) {
+          if (typeof page.getBoundingClientRect == "function") {
+            let rect = page.getBoundingClientRect();
+            return !!(rect && rect.width > 40 && rect.height > 40);
+          }
+          return !0;
+        }
       }
-      if (doc.querySelector(".SpicyLyrics_Fullscreen") || doc.querySelector("main .spicy-dynamic-bg, .Root__main-view .spicy-dynamic-bg")) return !0;
     } catch {
       return !1;
     }
@@ -1407,7 +1413,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }, dist_default = Kawarp;
 
   // src/background.js
-  var COVER_CACHE_MAX = 24, MAX_BACKING_PIXELS = 55e4, MIN_BACKING_W = 320, MIN_BACKING_H = 180, TRANSITION_MS = 1e3;
+  var COVER_CACHE_MAX = 24, MAX_BACKING_PIXELS = 55e4, MIN_BACKING_W = 320, MIN_BACKING_H = 180, TRANSITION_MS = 900;
   function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
     let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, currentCoverUrl = null, currentDataUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
       syncLoop(), emitStatus();
@@ -1438,7 +1444,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     }
     function computeTintIntensity(hex) {
       let luma = isValidHex(hex) ? getLuminance(hex) : 0.45;
-      return isRedDominantHex(hex) ? 0.78 : Math.min(0.92, Math.max(0.45, 0.48 + 0.42 * luma));
+      return isRedDominantHex(hex) ? 0.18 : luma <= 0.75 ? 0 : Math.min(0.22, (luma - 0.75) / 0.25 * 0.22);
     }
     function ensureKawarp() {
       if (kawarp) return kawarp;
@@ -1451,7 +1457,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
           blurPasses: s.blurPasses,
           animationSpeed: 0.1,
           transitionDuration: TRANSITION_MS,
-          saturation: s.saturation,
+          saturation: 1.5,
           dithering: 8e-3,
           tintColor: [0, 0, 0],
           tintIntensity: computeTintIntensity(currentAccentHex),
@@ -1587,7 +1593,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     function applySettings(settings) {
       if (ensureDom(), kawarp)
         try {
-          kawarp.blurPasses !== settings.blurPasses && (kawarp.blurPasses = settings.blurPasses), kawarp.saturation !== settings.saturation && (kawarp.saturation = settings.saturation), kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
+          kawarp.blurPasses !== settings.blurPasses && (kawarp.blurPasses = settings.blurPasses), kawarp.saturation !== 1.5 && (kawarp.saturation = 1.5), kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
         } catch {
         }
       settings.bgMode === "static" && currentDataUrl && !activeStaticSlide ? crossfadeStaticSlide(currentDataUrl) : settings.bgMode === "static" && currentDataUrl && activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`), syncLoop(), emitStatus();
@@ -1805,16 +1811,16 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     static: "Static Blur",
     color: "Color Wash",
     off: "Off"
-  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>';
+  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.1.0";
   function formatStatusText(status) {
     if (!status) return "Initializing\u2026";
     if (status.bgMode === "off") return "Background Off";
     if (status.bgMode === "color") return "Color Wash Active";
-    if (status.bgMode === "static") return "Static High-Blur Active";
+    if (status.bgMode === "static") return "Static Blur Active";
     if (status.suspended)
-      return status.suspendReasons.includes("spicy-lyrics") ? "Paused \u2022 Spicy Lyrics active" : status.suspendReasons.includes("hidden") ? "Paused \u2022 Window hidden" : status.suspendReasons.includes("error") ? "Fallback \u2022 Static blur" : "Paused";
-    let motion = status.musicReactive ? status.trackAnalyzed ? "Music-Reactive" : "Ambient drift" : "Smooth warp";
-    return `WebGL Active \u2022 ${status.fpsCap} FPS \u2022 ${motion}`;
+      return status.suspendReasons.includes("spicy-lyrics") ? "Paused \u2022 Spicy Lyrics" : status.suspendReasons.includes("hidden") ? "Paused \u2022 Hidden" : status.suspendReasons.includes("error") ? "Fallback \u2022 Static" : "Paused";
+    let motion = status.musicReactive ? status.trackAnalyzed ? "Music-Reactive" : "Ambient Drift" : "Smooth Warp";
+    return `WebGL \u2022 ${status.fpsCap} FPS \u2022 ${motion}`;
   }
   function findTopbarHost() {
     try {
@@ -1839,7 +1845,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     return null;
   }
   function createSettingsUI({ store, getStatus }) {
-    let backdropEl = null, statusEl = null, isOpen = !1, controls = /* @__PURE__ */ new Map(), mountRetries = 0, mountTimer = null;
+    let backdropEl = null, statusEl = null, paneTitleEl = null, isOpen = !1, activeTab = "background", controls = /* @__PURE__ */ new Map(), tabButtons = /* @__PURE__ */ new Map(), tabPanes = /* @__PURE__ */ new Map(), mountRetries = 0, mountTimer = null;
     function buildRangeRow({ key, label, min, max, step, format }) {
       let row = document.createElement("div");
       row.className = "sd-field sd-field-range";
@@ -1901,126 +1907,161 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         }
       }), row;
     }
-    function buildSection(heading, children) {
-      let section = document.createElement("section");
-      section.className = "sd-section";
-      let h3 = document.createElement("h3");
-      return h3.className = "sd-section-title", h3.textContent = heading, section.append(h3, ...children), section;
+    function selectTab(id, titleText) {
+      activeTab = id;
+      for (let [key, btn] of tabButtons)
+        btn.toggleAttribute("data-active", key === id), btn.classList.toggle("is-active", key === id);
+      for (let [key, pane] of tabPanes) {
+        let match = key === id;
+        pane.hidden = !match, pane.classList.toggle("is-active", match);
+      }
+      paneTitleEl && titleText && (paneTitleEl.textContent = titleText);
     }
     function createModal() {
       if (backdropEl) return backdropEl;
-      backdropEl = document.createElement("div"), backdropEl.id = "sd-settings-backdrop", backdropEl.className = "sd-hidden";
+      backdropEl = document.createElement("div"), backdropEl.id = "sd-settings-backdrop", backdropEl.className = "sd-hidden", backdropEl.hidden = !0, backdropEl.setAttribute("aria-hidden", "true"), backdropEl.style.setProperty("display", "none", "important");
       let modal = document.createElement("div");
-      modal.id = "sd-settings-modal", modal.setAttribute("role", "dialog"), modal.setAttribute("aria-modal", "true"), modal.setAttribute("aria-label", "SpicyDynamic Settings");
-      let header = document.createElement("header");
-      header.className = "sd-modal-header";
-      let titleWrap = document.createElement("div");
-      titleWrap.className = "sd-modal-titles";
+      modal.id = "sd-settings-modal", modal.className = "sd-sp", modal.setAttribute("role", "dialog"), modal.setAttribute("aria-modal", "true"), modal.setAttribute("aria-label", "SpicyDynamic Settings");
+      let sidebar = document.createElement("aside");
+      sidebar.className = "sd-sp-sidebar";
+      let brand = document.createElement("div");
+      brand.className = "sd-sp-brand";
+      let brandRow = document.createElement("div");
+      brandRow.className = "sd-sp-brand-row";
       let h2 = document.createElement("h2");
-      h2.textContent = "SpicyDynamic", statusEl = document.createElement("span"), statusEl.className = "sd-status-pill", statusEl.textContent = formatStatusText(getStatus()), titleWrap.append(h2, statusEl);
-      let closeBtn = document.createElement("button");
-      closeBtn.type = "button", closeBtn.className = "sd-close-btn", closeBtn.setAttribute("aria-label", "Close settings"), closeBtn.innerHTML = "&times;", closeBtn.addEventListener("click", close), header.append(titleWrap, closeBtn);
-      let body = document.createElement("div");
-      body.className = "sd-modal-body", body.append(
-        buildSection("Background", [
-          buildSegmentedRow({
-            key: "bgMode",
-            label: "Style",
-            options: BG_MODES,
-            labelMap: MODE_LABELS
-          }),
-          buildSegmentedRow({
-            key: "fpsCap",
-            label: "WebGL FPS Cap",
-            options: FPS_CAPS,
-            labelMap: { 15: "15 FPS", 30: "30 FPS", 60: "60 FPS" }
-          }),
-          buildRangeRow({
-            key: "blurPasses",
-            label: "Blur Intensity",
-            min: 4,
-            max: 12,
-            step: 1,
-            format: (v) => `${v} passes`
-          }),
-          buildRangeRow({
-            key: "saturation",
-            label: "Saturation",
-            min: 0.8,
-            max: 2.2,
-            step: 0.05,
-            format: (v) => `${v.toFixed(2)}\xD7`
-          }),
-          buildRangeRow({
-            key: "brightness",
-            label: "Brightness",
-            min: 0.25,
-            max: 1,
-            step: 0.02,
-            format: (v) => `${Math.round(v * 100)}%`
-          }),
-          buildRangeRow({
-            key: "vignette",
-            label: "Edge Vignette",
-            min: 0,
-            max: 1,
-            step: 0.05,
-            format: (v) => `${Math.round(v * 100)}%`
-          })
-        ]),
-        buildSection("Motion", [
-          buildToggleRow({
-            key: "musicReactive",
-            label: "Music-Reactive Flow",
-            description: "Speed and subtle zoom follow track energy and ease down on pause."
-          }),
-          buildRangeRow({
-            key: "motionIntensity",
-            label: "Motion Intensity",
-            min: 0.5,
-            max: 2.5,
-            step: 0.05,
-            format: (v) => `${v.toFixed(2)}\xD7`
-          })
-        ]),
-        buildSection("Interface & Style", [
-          buildToggleRow({
-            key: "npvCanvasStyle",
-            label: "NPV Canvas Glow & Mask",
-            description: "Soft gradient mask and accent glow on the right Now Playing panel."
-          }),
-          buildToggleRow({
-            key: "enhancedPlayerBar",
-            label: "Enhanced Player Bar",
-            description: "Translucent glass bar, cover glow, and accent progress fill."
-          }),
-          buildToggleRow({
-            key: "zenMode",
-            label: "Zen / Compact Mode (Alt+Z)",
-            description: "Hide promo clutter and soften idle controls."
-          }),
-          buildToggleRow({
-            key: "showYearLine",
-            label: "Show Album & Year Line",
-            description: "Display album title and release year under the track info."
-          }),
-          buildToggleRow({
-            key: "autoPauseSpicyLyrics",
-            label: "Auto-Pause on Spicy Lyrics",
-            description: "Suspend our WebGL shader while Spicy Lyrics is open to save GPU."
-          })
-        ])
-      );
-      let footer = document.createElement("footer");
-      footer.className = "sd-modal-footer";
-      let hint = document.createElement("span");
-      hint.className = "sd-footer-hint", hint.textContent = "Ctrl+Shift+D to toggle \u2022 Alt+Z for Zen";
+      h2.className = "sd-sp-title", h2.textContent = "SpicyDynamic";
+      let ver = document.createElement("span");
+      ver.className = "sd-sp-version", ver.textContent = VERSION_LABEL, brandRow.append(h2, ver), statusEl = document.createElement("span"), statusEl.className = "sd-status-pill", statusEl.textContent = formatStatusText(getStatus()), brand.append(brandRow, statusEl);
+      let nav = document.createElement("nav");
+      nav.className = "sd-sp-tabs", nav.setAttribute("aria-label", "Settings sections");
+      let tabsMeta = [
+        { id: "background", label: "Background", icon: ICON_TAB_BG },
+        { id: "motion", label: "Motion", icon: ICON_TAB_MOTION },
+        { id: "interface", label: "Interface", icon: ICON_TAB_UI }
+      ];
+      for (let tab of tabsMeta) {
+        let btn = document.createElement("button");
+        btn.type = "button", btn.className = "sd-sp-tab", btn.innerHTML = `<span class="sd-sp-tab-icon">${tab.icon}</span><span>${tab.label}</span>`, btn.addEventListener("click", (e) => {
+          e.preventDefault(), selectTab(tab.id, tab.label);
+        }), nav.appendChild(btn), tabButtons.set(tab.id, btn);
+      }
+      let sidebarFooter = document.createElement("div");
+      sidebarFooter.className = "sd-sp-sidebar-footer";
       let resetBtn = document.createElement("button");
-      return resetBtn.type = "button", resetBtn.className = "sd-reset-btn", resetBtn.textContent = "Reset to Defaults", resetBtn.addEventListener("click", () => {
+      resetBtn.type = "button", resetBtn.className = "sd-reset-btn", resetBtn.textContent = "Reset to Defaults", resetBtn.addEventListener("click", () => {
         store.update(DEFAULT_SETTINGS);
-      }), footer.append(hint, resetBtn), modal.append(header, body, footer), backdropEl.appendChild(modal), backdropEl.addEventListener("click", (e) => {
-        e.target === backdropEl && close();
-      }), document.body.appendChild(backdropEl), syncControls(store.get()), backdropEl;
+      });
+      let hint = document.createElement("span");
+      hint.className = "sd-footer-hint", hint.textContent = "Ctrl+Shift+D \u2022 Alt+Z", sidebarFooter.append(resetBtn, hint), sidebar.append(brand, nav, sidebarFooter);
+      let mainPane = document.createElement("div");
+      mainPane.className = "sd-sp-main";
+      let paneHeader = document.createElement("header");
+      paneHeader.className = "sd-sp-pane-header", paneTitleEl = document.createElement("h3"), paneTitleEl.className = "sd-sp-pane-title", paneTitleEl.textContent = "Background";
+      let closeBtn = document.createElement("button");
+      closeBtn.type = "button", closeBtn.id = "sd-modal-close-btn", closeBtn.className = "sd-close-btn", closeBtn.setAttribute("aria-label", "Close settings"), closeBtn.innerHTML = ICON_CLOSE, closeBtn.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+      }), closeBtn.addEventListener("click", (e) => {
+        e.preventDefault(), e.stopPropagation(), close();
+      }), paneHeader.append(paneTitleEl, closeBtn);
+      let body = document.createElement("div");
+      body.className = "sd-modal-body";
+      let bgPane = document.createElement("section");
+      bgPane.className = "sd-sp-pane", bgPane.append(
+        buildSegmentedRow({
+          key: "bgMode",
+          label: "Style",
+          options: BG_MODES,
+          labelMap: MODE_LABELS
+        }),
+        buildSegmentedRow({
+          key: "fpsCap",
+          label: "WebGL FPS Cap",
+          options: FPS_CAPS,
+          labelMap: { 15: "15 FPS", 30: "30 FPS", 60: "60 FPS" }
+        }),
+        buildRangeRow({
+          key: "blurPasses",
+          label: "Blur Intensity",
+          min: 4,
+          max: 12,
+          step: 1,
+          format: (v) => `${v} passes`
+        }),
+        buildRangeRow({
+          key: "saturation",
+          label: "Saturation",
+          min: 0.8,
+          max: 2.4,
+          step: 0.05,
+          format: (v) => `${v.toFixed(2)}\xD7`
+        }),
+        buildRangeRow({
+          key: "brightness",
+          label: "Brightness",
+          min: 0.25,
+          max: 1,
+          step: 0.02,
+          format: (v) => `${Math.round(v * 100)}%`
+        }),
+        buildRangeRow({
+          key: "vignette",
+          label: "Edge Vignette",
+          min: 0,
+          max: 1,
+          step: 0.05,
+          format: (v) => `${Math.round(v * 100)}%`
+        })
+      );
+      let motionPane = document.createElement("section");
+      motionPane.className = "sd-sp-pane", motionPane.append(
+        buildToggleRow({
+          key: "musicReactive",
+          label: "Music-Reactive Flow",
+          description: "Speed and subtle zoom follow track energy and ease down on pause."
+        }),
+        buildRangeRow({
+          key: "motionIntensity",
+          label: "Motion Intensity",
+          min: 0.5,
+          max: 2.5,
+          step: 0.05,
+          format: (v) => `${v.toFixed(2)}\xD7`
+        })
+      );
+      let interfacePane = document.createElement("section");
+      interfacePane.className = "sd-sp-pane", interfacePane.append(
+        buildToggleRow({
+          key: "npvCanvasStyle",
+          label: "NPV Canvas Glow & Mask",
+          description: "Soft gradient mask and ambient cover glow on the Now Playing panel."
+        }),
+        buildToggleRow({
+          key: "enhancedPlayerBar",
+          label: "Liquid Glass Player Bar",
+          description: "Frosted floating bar, glowing album cover, and bright pill progress bar."
+        }),
+        buildToggleRow({
+          key: "zenMode",
+          label: "Zen / Compact Mode (Alt+Z)",
+          description: "Hide promo clutter and soften idle navigation chrome."
+        }),
+        buildToggleRow({
+          key: "showYearLine",
+          label: "Show Album & Year Line",
+          description: "Display album title and release year under the track info."
+        }),
+        buildToggleRow({
+          key: "autoPauseSpicyLyrics",
+          label: "Auto-Pause on Spicy Lyrics",
+          description: "Suspend our WebGL shader while Spicy Lyrics is open fullscreen."
+        })
+      ), tabPanes.set("background", bgPane), tabPanes.set("motion", motionPane), tabPanes.set("interface", interfacePane), body.append(bgPane, motionPane, interfacePane), mainPane.append(paneHeader, body), modal.append(sidebar, mainPane), backdropEl.appendChild(modal);
+      let pressedBackdrop = !1;
+      return backdropEl.addEventListener("pointerdown", (e) => {
+        pressedBackdrop = e.target === backdropEl;
+      }), backdropEl.addEventListener("click", (e) => {
+        pressedBackdrop && e.target === backdropEl && (e.preventDefault(), close()), pressedBackdrop = !1;
+      }), document.body.appendChild(backdropEl), selectTab(activeTab, tabsMeta.find((t) => t.id === activeTab)?.label || "Background"), syncControls(store.get()), backdropEl;
     }
     function syncControls(settings) {
       for (let ctrl of controls.values())
@@ -2032,10 +2073,10 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       statusEl && (statusEl.textContent = formatStatusText(status));
     }
     function open() {
-      createModal(), syncControls(store.get()), updateStatus(getStatus()), isOpen = !0, backdropEl.classList.remove("sd-hidden");
+      createModal(), syncControls(store.get()), updateStatus(getStatus()), isOpen = !0, backdropEl.hidden = !1, backdropEl.setAttribute("aria-hidden", "false"), backdropEl.style.removeProperty("display"), backdropEl.classList.remove("sd-hidden");
     }
     function close() {
-      backdropEl && (isOpen = !1, backdropEl.classList.add("sd-hidden"));
+      backdropEl && (isOpen = !1, backdropEl.classList.add("sd-hidden"), backdropEl.hidden = !0, backdropEl.setAttribute("aria-hidden", "true"), backdropEl.style.setProperty("display", "none", "important"));
     }
     function toggle() {
       isOpen ? close() : open();
@@ -2043,15 +2084,18 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     function ensureTopbarButtons() {
       let host = findTopbarHost();
       if (!host) return !1;
-      if (!document.getElementById("sd-topbar-settings-btn")) {
-        let btn = document.createElement("button");
-        btn.id = "sd-topbar-settings-btn", btn.type = "button", btn.className = "sd-topbar-btn", btn.setAttribute("aria-label", "SpicyDynamic Settings"), btn.title = "SpicyDynamic Settings (Ctrl+Shift+D)", btn.innerHTML = ICON_SLIDERS, btn.addEventListener("click", toggle), host.insertBefore(btn, host.firstChild);
-      }
-      if (!document.getElementById("sd-topbar-zen-btn")) {
+      let pill = document.getElementById("sd-topbar-pill");
+      if (pill ? pill.parentElement !== host && host.insertBefore(pill, host.firstChild) : (pill = document.createElement("div"), pill.id = "sd-topbar-pill", pill.className = "sd-topbar-pill", host.insertBefore(pill, host.firstChild)), !pill.querySelector("#sd-topbar-zen-btn")) {
         let zenBtn = document.createElement("button");
-        zenBtn.id = "sd-topbar-zen-btn", zenBtn.type = "button", zenBtn.className = "sd-topbar-btn", zenBtn.setAttribute("aria-label", "Toggle Zen Mode"), zenBtn.title = "Zen / Compact Mode (Alt+Z)", zenBtn.innerHTML = ICON_ZEN, zenBtn.classList.toggle("is-active", !!store.get().zenMode), zenBtn.addEventListener("click", () => {
-          store.update({ zenMode: !store.get().zenMode });
-        }), host.insertBefore(zenBtn, host.firstChild);
+        zenBtn.id = "sd-topbar-zen-btn", zenBtn.type = "button", zenBtn.className = "sd-topbar-btn", zenBtn.setAttribute("aria-label", "Toggle Zen Mode"), zenBtn.title = "Zen / Compact Mode (Alt+Z)", zenBtn.innerHTML = ICON_ZEN, zenBtn.classList.toggle("is-active", !!store.get().zenMode), zenBtn.addEventListener("click", (e) => {
+          e.stopPropagation(), store.update({ zenMode: !store.get().zenMode });
+        }), pill.appendChild(zenBtn);
+      }
+      if (!pill.querySelector("#sd-topbar-settings-btn")) {
+        let btn = document.createElement("button");
+        btn.id = "sd-topbar-settings-btn", btn.type = "button", btn.className = "sd-topbar-btn", btn.setAttribute("aria-label", "SpicyDynamic Settings"), btn.title = "SpicyDynamic Settings (Ctrl+Shift+D)", btn.innerHTML = ICON_SLIDERS, btn.addEventListener("click", (e) => {
+          e.stopPropagation(), toggle();
+        }), pill.appendChild(btn);
       }
       return !0;
     }
@@ -2098,13 +2142,13 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       syncControls,
       updateStatus,
       dispose: () => {
-        mountTimer && clearTimeout(mountTimer), window.removeEventListener("keydown", onKeyDown), document.getElementById("sd-topbar-settings-btn")?.remove(), document.getElementById("sd-topbar-zen-btn")?.remove(), backdropEl?.remove();
+        mountTimer && clearTimeout(mountTimer), window.removeEventListener("keydown", onKeyDown), document.getElementById("sd-topbar-pill")?.remove(), document.getElementById("sd-topbar-settings-btn")?.remove(), document.getElementById("sd-topbar-zen-btn")?.remove(), backdropEl?.remove();
       }
     };
   }
 
   // src/index.js
-  var VERSION = "1.0.0", COLOR_CACHE_MAX = 200;
+  var VERSION = "1.1.0", COLOR_CACHE_MAX = 200;
   function waitForSpotify(cb) {
     if (globalThis.Spicetify?.Player && globalThis.Spicetify?.Platform && globalThis.document?.body) {
       cb();

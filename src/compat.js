@@ -40,6 +40,7 @@ export class SuspendController {
 export function isSpicyLyricsActive(doc = globalThis.document) {
     if (!doc || typeof doc.querySelector !== "function") return false;
     try {
+        if (doc.querySelector(".SpicyLyrics_Fullscreen")) return true;
         const page = doc.querySelector("#SpicyLyricsPage");
         if (page) {
             // Spicy Lyrics may keep the node in the DOM hidden or display:none in some transitions.
@@ -48,11 +49,14 @@ export function isSpicyLyricsActive(doc = globalThis.document) {
                 page.hidden === true ||
                 style?.display === "none" ||
                 style?.visibility === "hidden";
-            if (!hidden) return true;
+            if (!hidden) {
+                if (typeof page.getBoundingClientRect === "function") {
+                    const rect = page.getBoundingClientRect();
+                    return Boolean(rect && rect.width > 40 && rect.height > 40);
+                }
+                return true;
+            }
         }
-        if (doc.querySelector(".SpicyLyrics_Fullscreen")) return true;
-        const mainBg = doc.querySelector("main .spicy-dynamic-bg, .Root__main-view .spicy-dynamic-bg");
-        if (mainBg) return true;
     } catch {
         return false;
     }

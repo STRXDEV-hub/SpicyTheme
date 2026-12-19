@@ -18,7 +18,7 @@ const COVER_CACHE_MAX = 24;
 const MAX_BACKING_PIXELS = 550000;
 const MIN_BACKING_W = 320;
 const MIN_BACKING_H = 180;
-const TRANSITION_MS = 1000;
+const TRANSITION_MS = 900;
 
 export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
     const coverCache = new Map(); // httpUrl -> { dataUrl, fallbackHex }
@@ -142,8 +142,9 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
 
     function computeTintIntensity(hex) {
         const luma = isValidHex(hex) ? getLuminance(hex) : 0.45;
-        if (isRedDominantHex(hex)) return 0.78;
-        return Math.min(0.92, Math.max(0.45, 0.48 + 0.42 * luma));
+        if (isRedDominantHex(hex)) return 0.18;
+        if (luma <= 0.75) return 0;
+        return Math.min(0.22, ((luma - 0.75) / 0.25) * 0.22);
     }
 
     function ensureKawarp() {
@@ -157,7 +158,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
                 blurPasses: s.blurPasses,
                 animationSpeed: 0.1,
                 transitionDuration: TRANSITION_MS,
-                saturation: s.saturation,
+                saturation: 1.5,
                 dithering: 0.008,
                 tintColor: [0, 0, 0],
                 tintIntensity: computeTintIntensity(currentAccentHex),
@@ -402,7 +403,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         if (kawarp) {
             try {
                 if (kawarp.blurPasses !== settings.blurPasses) kawarp.blurPasses = settings.blurPasses;
-                if (kawarp.saturation !== settings.saturation) kawarp.saturation = settings.saturation;
+                if (kawarp.saturation !== 1.5) kawarp.saturation = 1.5;
                 kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
             } catch {
                 /* ignore */

@@ -2,7 +2,7 @@
  * SpicyDynamic settings store — pure logic + DOM projection.
  */
 
-export const SETTINGS_STORAGE_KEY = "spicy-dynamic:settings:v1";
+export const SETTINGS_STORAGE_KEY = "spicy-dynamic:settings:v2";
 
 export const BG_MODES = Object.freeze(["dynamic", "static", "color", "off"]);
 export const FPS_CAPS = Object.freeze([15, 30, 60]);
@@ -11,9 +11,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     bgMode: "dynamic",
     fpsCap: 30,
     blurPasses: 8,
-    saturation: 1.5,
-    brightness: 0.62,
-    vignette: 0.45,
+    saturation: 1.55,
+    brightness: 0.64,
+    vignette: 0.3,
     musicReactive: true,
     motionIntensity: 1.4,
     npvCanvasStyle: true,
@@ -44,7 +44,7 @@ export function sanitizeSettings(raw) {
         bgMode,
         fpsCap,
         blurPasses: Math.round(clampNumber(src.blurPasses, 4, 12, DEFAULT_SETTINGS.blurPasses)),
-        saturation: roundTo(clampNumber(src.saturation, 0.8, 2.2, DEFAULT_SETTINGS.saturation), 2),
+        saturation: roundTo(clampNumber(src.saturation, 0.8, 2.4, DEFAULT_SETTINGS.saturation), 2),
         brightness: roundTo(clampNumber(src.brightness, 0.25, 1.0, DEFAULT_SETTINGS.brightness), 2),
         vignette: roundTo(clampNumber(src.vignette, 0, 1, DEFAULT_SETTINGS.vignette), 2),
         musicReactive: typeof src.musicReactive === "boolean" ? src.musicReactive : DEFAULT_SETTINGS.musicReactive,

@@ -27,13 +27,37 @@ test("SuspendController tracks multiple independent reasons", () => {
     assert.equal(events.length, 4);
 });
 
-test("isSpicyLyricsActive detects visible Spicy Lyrics page and ignores hidden one", () => {
+test("isSpicyLyricsActive detects visible Spicy Lyrics page and ignores hidden or collapsed ones", () => {
     const makeDoc = (map) => ({
         querySelector: (sel) => map[sel] ?? null
     });
 
     assert.equal(isSpicyLyricsActive(makeDoc({})), false);
     assert.equal(isSpicyLyricsActive(makeDoc({ "#SpicyLyricsPage": { hidden: false, style: {} } })), true);
+    assert.equal(
+        isSpicyLyricsActive(
+            makeDoc({
+                "#SpicyLyricsPage": {
+                    hidden: false,
+                    style: {},
+                    getBoundingClientRect: () => ({ width: 800, height: 600 })
+                }
+            })
+        ),
+        true
+    );
+    assert.equal(
+        isSpicyLyricsActive(
+            makeDoc({
+                "#SpicyLyricsPage": {
+                    hidden: false,
+                    style: {},
+                    getBoundingClientRect: () => ({ width: 0, height: 0 })
+                }
+            })
+        ),
+        false
+    );
     assert.equal(isSpicyLyricsActive(makeDoc({ "#SpicyLyricsPage": { hidden: true, style: {} } })), false);
     assert.equal(isSpicyLyricsActive(makeDoc({ "#SpicyLyricsPage": { hidden: false, style: { display: "none" } } })), false);
     assert.equal(isSpicyLyricsActive(makeDoc({ ".SpicyLyrics_Fullscreen": {} })), true);

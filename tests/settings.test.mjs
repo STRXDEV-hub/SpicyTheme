@@ -28,6 +28,10 @@ test("sanitizeSettings clamps out-of-range and invalid fields", () => {
         motionIntensity: 0.1,
         zenMode: "yes"
     });
+    assert.equal(SETTINGS_STORAGE_KEY, "spicy-dynamic:settings:v2");
+    assert.equal(DEFAULT_SETTINGS.saturation, 1.55);
+    assert.equal(DEFAULT_SETTINGS.brightness, 0.64);
+    assert.equal(DEFAULT_SETTINGS.vignette, 0.3);
     assert.equal(clean.bgMode, DEFAULT_SETTINGS.bgMode);
     assert.equal(clean.fpsCap, DEFAULT_SETTINGS.fpsCap);
     assert.equal(clean.blurPasses, 12);
@@ -56,7 +60,7 @@ test("settings store persists to storage and notifies subscribers", () => {
     const reloaded = loadSettings(storage);
     assert.equal(reloaded.bgMode, "static");
     assert.equal(reloaded.zenMode, true);
-    assert.ok(storage.getItem(SETTINGS_STORAGE_KEY));
+    assert.equal(storage.getItem(SETTINGS_STORAGE_KEY) !== null, true);
 
     unsub();
     store.reset();

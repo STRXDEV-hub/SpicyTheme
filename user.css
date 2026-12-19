@@ -1,8 +1,9 @@
 /* ============================================================================
- * SpicyDynamic v1.0.0 — Pure Dark-Only Theme
- * Spicy Lyrics-inspired Kawarp blur, dark translucent panels, NPV Canvas mask,
- * enhanced player bar, Zen mode, and in-Spotify frosted glass settings modal.
- * Zero fragile hashed Spotify class names. Zero fullscreen CSS backdrop-blur.
+ * SpicyDynamic v1.1.0 — Pure Dark-Only Spicy Lyrics Liquid Glass Theme
+ * Full Spotify 1.3.14 shell transparency, luminous Kawarp blur, zero red
+ * Home header box, Liquid Glass panels/cards/chips/player, luminous white
+ * pill progress bar, two-pane Settings Panel with CEF-safe close button.
+ * Zero fragile hashed Spotify class names. Zero fullscreen CSS blur().
  * ============================================================================ */
 
 :root {
@@ -13,15 +14,33 @@
     --sd-deep-rgb: 14, 18, 28;
     --sd-wash-rgb: 29, 64, 52;
     --sd-blur-px: 56px;
-    --sd-bg-saturation: 1.5;
-    --sd-bg-brightness: 0.62;
-    --sd-vignette-opacity: 0.45;
-    --sd-surface: rgba(12, 12, 16, 0.46);
-    --sd-surface-strong: rgba(12, 12, 16, 0.68);
-    --sd-surface-hover: rgba(255, 255, 255, 0.08);
-    --sd-border: rgba(255, 255, 255, 0.075);
-    --sd-border-strong: rgba(255, 255, 255, 0.14);
-    --sd-radius: 12px;
+    --sd-bg-saturation: 1.55;
+    --sd-bg-brightness: 0.64;
+    --sd-vignette-opacity: 0.3;
+
+    /* Spicy Lyrics design tokens (Apple HIG + iOS Liquid Glass) */
+    --sd-text-primary: hsla(0, 0%, 100%, 0.94);
+    --sd-text-secondary: hsla(0, 0%, 100%, 0.64);
+    --sd-text-tertiary: hsla(0, 0%, 100%, 0.42);
+    --sd-hairline: rgba(255, 255, 255, 0.085);
+    --sd-hairline-strong: rgba(255, 255, 255, 0.15);
+    --sd-liquid-edge:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+    --sd-liquid-edge-strong:
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.22);
+    --sd-liquid-cast:
+        0 18px 44px -8px rgba(8, 10, 18, 0.56),
+        0 4px 14px -2px rgba(8, 10, 18, 0.35);
+
+    --sd-panel-bg: rgba(8, 8, 12, 0.16);
+    --sd-glass-tint: rgba(255, 255, 255, 0.065);
+    --sd-glass-tint-hover: rgba(255, 255, 255, 0.13);
+    --sd-radius: 14px;
+    --sd-radius-sm: 10px;
     --colormatrix: none;
     --warning_message: "Install 'spicy-dynamic.js' in Spicetify Extensions to enable SpicyDynamic.";
 }
@@ -54,10 +73,12 @@ div.ReactModalPortal:last-of-type::before {
     pointer-events: none;
 }
 
-/* WebGL Kawarp canvas: one-pass compositor ops only (NEVER CSS blur() over WebGL) */
+/* WebGL Kawarp canvas: luminous Spicy Lyrics grade (one-pass compositor ops only) */
 #sd-kawarp-canvas {
     display: none;
-    filter: saturate(var(--sd-bg-saturation, 1.5)) brightness(var(--sd-bg-brightness, 0.62));
+    filter: saturate(calc(var(--sd-bg-saturation, 1.55) * 1.32))
+            brightness(var(--sd-bg-brightness, 0.64))
+            contrast(1.04);
     transform: translateZ(0);
     backface-visibility: hidden;
     transition: opacity 0.45s ease;
@@ -93,9 +114,9 @@ html[data-sd-bg-mode="static"] #sd-static-layer {
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;
-    filter: brightness(calc(var(--sd-bg-brightness, 0.62) * 0.9))
+    filter: brightness(calc(var(--sd-bg-brightness, 0.64) * 0.94))
             contrast(1.06)
-            saturate(calc(var(--sd-bg-saturation, 1.5) * 1.15))
+            saturate(calc(var(--sd-bg-saturation, 1.55) * 1.35))
             blur(var(--sd-blur-px, 56px));
 }
 
@@ -149,8 +170,8 @@ html[data-sd-bg-mode="color"] #sd-color-layer {
     height: 92%;
     background: radial-gradient(
         115% 85% at 50% -10%,
-        rgba(var(--sd-wash-rgb, 29, 64, 52), 0.95) 0%,
-        rgba(var(--sd-wash-rgb, 29, 64, 52), 0.45) 48%,
+        rgba(var(--sd-wash-rgb, 29, 64, 52), 0.96) 0%,
+        rgba(var(--sd-wash-rgb, 29, 64, 52), 0.5) 48%,
         transparent 100%
     );
     transition: background 1.4s cubic-bezier(0.22, 1, 0.36, 1);
@@ -160,15 +181,15 @@ html[data-sd-bg-mode="color"] #sd-color-layer {
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.46), transparent 65%);
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.42), transparent 65%);
 }
 
-/* Soft radial edge vignette */
+/* Soft atmospheric edge vignette (keeps center warm & vivid) */
 #sd-vignette-layer {
     background: radial-gradient(
-        120% 105% at 50% 45%,
-        transparent 38%,
-        rgba(5, 5, 8, calc(var(--sd-vignette-opacity, 0.45) * 0.92)) 100%
+        125% 110% at 50% 44%,
+        transparent 44%,
+        rgba(5, 5, 10, calc(var(--sd-vignette-opacity, 0.3) * 0.9)) 100%
     );
     transition: opacity 0.3s ease;
 }
@@ -177,7 +198,7 @@ html[data-sd-bg-mode="off"] #sd-vignette-layer {
     opacity: 0;
 }
 
-/* ── Transparent Shell Over Backdrop ─────────────────────────────────────── */
+/* ── Full Spotify 1.3.14 Transparent Shell ───────────────────────────────── */
 
 html,
 body {
@@ -186,98 +207,364 @@ body {
 }
 
 .Root,
+.Root > div:has(> #main-view),
+#main-view,
+.main-view-container,
+.main-view-container__scroll-node,
+.main-view-container__scroll-node-child,
+.main-view-container__scroll-node > [data-overlayscrollbars-viewport],
+#Desktop_LeftSidebar_Id,
+#Desktop_PanelContainer_Id,
+#global-nav-bar,
+.Root__globalNav,
+.Root > div > div:has(> [data-testid="now-playing-bar"]),
+[data-npb-layer],
 .Root__top-container,
 .Root__main-view,
-.main-view-container,
-.main-view-container__scroll-node-child,
 .Root__nav-bar,
 .main-yourLibraryX-entryPoints,
+.main-yourLibraryX-libraryContainer,
 .main-rootlist-rootlistDividerGradient,
 .main-topBar-background,
+.main-topBar-overlay,
 .encore-dark-theme,
-.encore-dark-theme .encore-base-set {
+.encore-dark-theme .encore-base-set,
+.encore-layout-themes {
     --background-base: transparent !important;
+    --background-elevated-base: rgba(255, 255, 255, 0.08) !important;
+    --background-tinted-base: rgba(255, 255, 255, 0.07) !important;
+    --background-tinted-highlight: rgba(255, 255, 255, 0.12) !important;
+    --background-tinted-press: rgba(255, 255, 255, 0.16) !important;
+    --npb-shared-background: transparent !important;
     background: transparent !important;
+    background-color: transparent !important;
     background-image: none !important;
 }
 
-.Root {
-    position: relative;
-    z-index: 1;
+[data-npb-layer] div::before {
+    background-color: transparent !important;
 }
 
+/* Keep dark triangle icon crisp on bright circular play buttons */
+[data-testid="now-playing-bar"],
+.encore-bright-accent-set,
+.encore-inverted-light-set {
+    --play-button-icon-color: #000000 !important;
+}
+
+.Root,
 #main {
     position: relative;
     z-index: 1;
 }
 
-/* ── Translucent Dark Glass Panels (Spicy Lyrics Aesthetic) ──────────────── */
+/* ── Kill Home Red Header & All Opaque Entity/Playlist Washes ────────────── */
 
-.Root__nav-bar .main-yourLibraryX-libraryContainer,
-.Root__nav-bar .main-yourLibraryX-entryPoints,
-.Root__right-sidebar > aside,
-.Root__right-sidebar aside#Desktop_PanelContainer_Id {
-    background-color: var(--sd-surface) !important;
-    border: 1px solid var(--sd-border);
-    border-radius: var(--sd-radius);
+div.main-home-homeHeader,
+.main-home-homeHeader,
+div:has(> section[data-testid="home-page"]) > div[style*="background"],
+section[data-testid="home-page"] > div[style*="background"]:not(:has([data-testid], .view-homeShortcutsGrid-shortcuts, .main-shelf-shelf)) {
+    display: none !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    opacity: 0 !important;
 }
 
-.Root__main-view {
-    background-color: rgba(10, 10, 14, 0.28) !important;
-    border: 1px solid var(--sd-border);
-    border-radius: var(--sd-radius);
+div[data-testid="home-hero-card"],
+section[data-testid="home-hero-card"],
+div[data-testid^="home-hero"],
+section[data-testid^="home-hero"],
+div[data-testid="home-header"],
+section[data-testid="home-header"],
+div[data-testid="home-banner"],
+section[data-testid="home-banner"],
+div[data-testid="home-promo-card"],
+section[data-testid="home-promo-card"],
+.main-home-heroCard,
+.main-home-promoCard,
+.main-home-heroContainer,
+.main-home-bannerContainer {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+    --background-base: transparent !important;
+    --background-tinted-base: transparent !important;
+    --background-elevated-base: transparent !important;
+}
+
+div[data-testid="home-hero-card"]::before,
+section[data-testid="home-hero-card"]::before,
+div[data-testid^="home-hero"]::before,
+section[data-testid^="home-hero"]::before,
+div[data-testid="home-header"]::before,
+div[data-testid="home-banner"]::before,
+.main-home-heroCard::before,
+.main-home-promoCard::before,
+div[data-testid="home-hero-card"]::after,
+section[data-testid="home-hero-card"]::after,
+div[data-testid^="home-hero"]::after,
+section[data-testid^="home-hero"]::after,
+div[data-testid="home-header"]::after,
+div[data-testid="home-banner"]::after,
+.main-home-heroCard::after,
+.main-home-promoCard::after {
+    background: transparent !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+.main-entityHeader-backgroundColor:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+.main-actionBarBackground-background:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[data-testid="overscroll-background"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[data-testid="background-image"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[data-seamless-gradient]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[style*="--background-base-70"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[style*="--background-base-20"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[style*="--background-base-min-contrast"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+[style*="--background-base-high-contrast"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]) {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    --background-base: transparent !important;
+    --background-base-70: transparent !important;
+    --background-base-20: transparent !important;
+    --background-base-min-contrast: transparent !important;
+    --background-base-high-contrast: transparent !important;
+    --color-from: transparent !important;
+    --color-to: transparent !important;
+    box-shadow: none !important;
+}
+
+.main-entityHeader-backgroundColor::before,
+.main-entityHeader-backgroundColor::after,
+.main-actionBarBackground-background::before,
+.main-actionBarBackground-background::after,
+[data-testid="overscroll-background"]::before,
+[data-testid="overscroll-background"]::after,
+[data-seamless-gradient]::before,
+[data-seamless-gradient]::after {
+    background: transparent !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+/* ── Spicy Lyrics Liquid Glass Main Panels ───────────────────────────────── */
+
+#Desktop_LeftSidebar_Id,
+#main-view,
+#Desktop_PanelContainer_Id {
+    background-color: var(--sd-panel-bg) !important;
+    border: none !important;
+    border-radius: var(--sd-radius) !important;
+    box-shadow: var(--sd-liquid-edge) !important;
     overflow: hidden;
 }
 
-/* Cards & shelves */
+#Desktop_LeftSidebar_Id div:has(> header) {
+    box-shadow: none !important;
+}
+
+/* Smooth library scroll edge fade */
+@property --sd-lib-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --sd-lib-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes sd-lib-fade-start {
+    from { --sd-lib-fade-start: 0px; }
+    to { --sd-lib-fade-start: 30px; }
+}
+
+@keyframes sd-lib-fade-end {
+    from { --sd-lib-fade-end: 30px; }
+    to { --sd-lib-fade-end: 0px; }
+}
+
+#Desktop_LeftSidebar_Id [data-overlayscrollbars-viewport] {
+    mask-image: linear-gradient(
+        transparent,
+        #000 var(--sd-lib-fade-start),
+        #000 calc(100% - var(--sd-lib-fade-end)),
+        transparent
+    );
+    animation: sd-lib-fade-start linear both, sd-lib-fade-end linear both;
+    animation-timeline: scroll(self), scroll(self);
+    animation-range: 0 30px, calc(100% - 30px) 100%;
+}
+
+/* ── Global Nav Search Bar, Home Button & Filter Chips ───────────────────── */
+
+.Root__globalNav form,
+[data-testid="search-input"],
+.Root__globalNav .main-globalNav-navLink,
+#global-nav-bar button[data-testid="home-button"] {
+    background-color: rgba(255, 255, 255, 0.085) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.18),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
+    border-radius: 999px !important;
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.Root__globalNav form:focus-within,
+.Root__globalNav .main-globalNav-navLink:hover,
+#global-nav-bar button[data-testid="home-button"]:hover {
+    background-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.18) !important;
+}
+
+/* Transparent filter chip wrappers */
+div:has(> button[class*="legacy-chip"]),
+div:has(> div > button[class*="legacy-chip"]),
+[data-testid*="filter-chips"],
+[data-testid*="home-filter"],
+[class*="filterChips"],
+[class*="FilterChips"],
+.main-home-filterChips,
+.main-home-filterChipsSection,
+.main-home-filterChipsContainer {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border: 0 !important;
+}
+
+/* Glass chips */
+button[class*="chip"]:not([aria-pressed="true"]):not([data-is-selected="true"]):not(.ChipInnerComponent-selected-secondary),
+button[class*="Chip"]:not([aria-pressed="true"]):not([data-is-selected="true"]):not(.ChipInnerComponent-selected-secondary),
+button[class*="legacy-chip"]:not([aria-pressed="true"]):not([data-is-selected="true"]):not(.ChipInnerComponent-selected-secondary) {
+    background: rgba(255, 255, 255, 0.085) !important;
+    background-color: rgba(255, 255, 255, 0.085) !important;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
+    color: var(--sd-text-primary) !important;
+    transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+button[class*="chip"]:not([aria-pressed="true"]):not([data-is-selected="true"]):hover,
+button[class*="Chip"]:not([aria-pressed="true"]):not([data-is-selected="true"]):hover,
+button[class*="legacy-chip"]:not([aria-pressed="true"]):not([data-is-selected="true"]):hover {
+    background: rgba(255, 255, 255, 0.15) !important;
+    background-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+button[class*="chip"][aria-pressed="true"],
+button[class*="Chip"][aria-pressed="true"],
+button[class*="legacy-chip"][aria-pressed="true"],
+button[class*="chip"][data-is-selected="true"],
+button[class*="Chip"][data-is-selected="true"],
+button[class*="legacy-chip"][data-is-selected="true"],
+.ChipInnerComponent-selected-secondary {
+    background: rgba(255, 255, 255, 0.92) !important;
+    background-color: rgba(255, 255, 255, 0.92) !important;
+    color: #0a0a0e !important;
+    font-weight: 700;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+}
+
+/* ── Home Shortcuts, Glass Cards & Artwork Shadows ───────────────────────── */
+
+.view-homeShortcutsGrid-shortcut {
+    background-color: rgba(255, 255, 255, 0.075) !important;
+    border-radius: var(--sd-radius-sm) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
+    transition: background-color 0.22s ease, transform 0.2s ease, box-shadow 0.22s ease;
+}
+
+.view-homeShortcutsGrid-shortcut:hover,
+.view-homeShortcutsGrid-shortcut:focus-within,
+.view-homeShortcutsGrid-shortcut[data-context-menu-open="true"] {
+    background-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+        0 8px 22px -6px rgba(0, 0, 0, 0.42) !important;
+    transform: translateY(-1px);
+}
+
 .main-card-card,
 [data-testid="home-page"] section .main-card-card {
-    background-color: rgba(20, 20, 28, 0.42);
-    border: 1px solid rgba(255, 255, 255, 0.055);
-    border-radius: var(--sd-radius);
-    transition: background-color 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
+    background-color: rgba(255, 255, 255, 0.045) !important;
+    border: none !important;
+    border-radius: var(--sd-radius) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.05) !important;
+    transition: background-color 0.22s ease, box-shadow 0.22s ease, transform 0.22s ease;
 }
 
 .main-card-card:hover {
-    background-color: rgba(34, 34, 46, 0.62);
-    border-color: var(--sd-border-strong);
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.18),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+        0 12px 28px -8px rgba(0, 0, 0, 0.46) !important;
     transform: translateY(-2px);
 }
 
+.main-card-card img,
+.main-cardImage-image {
+    border-radius: var(--sd-radius-sm) !important;
+    box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.55);
+}
+
+/* Tracklist & sidebar row hover */
 .main-trackList-trackListRow:hover,
-.main-trackList-trackListRow:focus-within {
-    background-color: var(--sd-surface-hover) !important;
+.main-trackList-trackListRow:focus-within,
+[class*="legacy-list-row"]:is(:hover, :focus-visible, :focus-within, [data-hovered]),
+[class*="legacy-box--tinted"]:is(:hover, :focus-visible, :focus-within, [data-hovered]),
+[class*="legacy-box--interactive"]:is(:hover, :focus-visible, :focus-within, [data-hovered]) {
+    background-color: rgba(255, 255, 255, 0.085) !important;
+    --box-hover-background-color: rgba(255, 255, 255, 0.085) !important;
     border-radius: 8px;
 }
 
 .main-trackList-trackListRow[aria-selected="true"] {
-    background-color: rgba(var(--sd-accent-rgb), 0.16) !important;
+    background-color: rgba(var(--sd-accent-rgb), 0.18) !important;
     border-radius: 8px;
 }
 
-/* Floating menus, tooltips & dialogs get targeted frosted blur */
+/* Sticky topbar fade & tracklist header */
+header[data-testid="topbar"] > div[style*="--background-base"],
+section[data-testid="playlist-page"] div:has(> div[role="row"]:has([role="columnheader"])) {
+    background: rgba(10, 10, 16, 0.34) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: inset 0 -1px 0 var(--sd-hairline) !important;
+}
+
+div[data-testid="tracklist-header"] {
+    background: transparent !important;
+    box-shadow: none !important;
+    border-bottom: 1px solid var(--sd-hairline) !important;
+}
+
+/* Floating menus, tooltips & Spotify dialogs */
 .main-contextMenu-menu,
 .connect-device-list-container,
 [data-tippy-root] .tippy-box,
 div[role="menu"],
 div[role="dialog"]:not(#sd-settings-modal) {
-    background-color: rgba(16, 16, 22, 0.82) !important;
-    -webkit-backdrop-filter: blur(22px) saturate(1.45);
-    backdrop-filter: blur(22px) saturate(1.45);
-    border: 1px solid var(--sd-border-strong);
-    border-radius: var(--sd-radius);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.48);
-}
-
-/* Top bar cleanup */
-[data-testid="topbar"] .main-topBar-background,
-header[data-testid="topbar"] {
-    background: linear-gradient(
-        to bottom,
-        rgba(8, 8, 12, 0.56) 0%,
-        rgba(8, 8, 12, 0.16) 72%,
-        transparent 100%
-    ) !important;
+    background-color: rgba(18, 18, 24, 0.72) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
+    border: none !important;
+    border-radius: var(--sd-radius) !important;
+    box-shadow: var(--sd-liquid-edge), var(--sd-liquid-cast) !important;
 }
 
 /* Scrollbars */
@@ -291,12 +578,12 @@ header[data-testid="topbar"] {
 }
 
 ::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(255, 255, 255, 0.18);
     border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.28);
+    background-color: rgba(255, 255, 255, 0.32);
 }
 
 /* ── Accent Tinting & Spicetify 1.3.13+ Player Buttons ───────────────────── */
@@ -324,7 +611,7 @@ img[src*="equaliser-animated-green"],
     padding: 0;
     border: none;
     background-color: transparent;
-    color: rgba(255, 255, 255, 0.72);
+    color: rgba(255, 255, 255, 0.74);
     cursor: pointer;
     transition: color 0.18s ease, transform 0.18s ease;
 }
@@ -334,7 +621,7 @@ img[src*="equaliser-animated-green"],
 }
 
 .main-genericButton-buttonActive {
-    color: var(--sd-accent);
+    color: #fff;
 }
 
 .main-genericButton-buttonActiveDot::after {
@@ -346,7 +633,7 @@ img[src*="equaliser-animated-green"],
     width: 4px;
     height: 4px;
     border-radius: 50%;
-    background-color: var(--sd-accent);
+    background-color: var(--sd-accent-active);
 }
 
 /* ── Now Playing View & Canvas Style (Spicy Lyrics Inspired) ─────────────── */
@@ -357,16 +644,16 @@ img[src*="equaliser-animated-green"],
     initial-value: 80%;
 }
 
+html[data-sd-npv-canvas="1"] #Desktop_PanelContainer_Id,
 html[data-sd-npv-canvas="1"] .Root__right-sidebar aside {
     position: relative;
-    overflow: hidden;
     background:
         radial-gradient(
-            120% 55% at 50% 0%,
-            rgba(var(--sd-glow-rgb), 0.2) 0%,
+            130% 60% at 50% 0%,
+            rgba(var(--sd-glow-rgb), 0.24) 0%,
             transparent 72%
         ),
-        var(--sd-surface) !important;
+        var(--sd-panel-bg) !important;
     transition: background 0.9s ease;
 }
 
@@ -374,8 +661,8 @@ html[data-sd-npv-canvas="1"] aside video,
 html[data-sd-npv-canvas="1"] .main-nowPlayingView-canvasVisualEnhancement div:has(> img),
 html[data-sd-npv-canvas="1"] [data-testid="track-visual-enhancement"] + * div:has(> img) {
     --sd-canvas-mask-stop: 76%;
-    filter: brightness(0.76) saturate(1.18);
-    opacity: 0.94;
+    filter: brightness(0.78) saturate(1.22);
+    opacity: 0.95;
     -webkit-mask-image: linear-gradient(
         to bottom,
         transparent -4%,
@@ -396,7 +683,7 @@ html[data-sd-npv-canvas="1"] [data-testid="track-visual-enhancement"] + * div:ha
 html[data-sd-npv-canvas="1"] aside video:hover,
 html[data-sd-npv-canvas="1"] .main-nowPlayingView-canvasVisualEnhancement div:has(> img):hover,
 html[data-sd-npv-canvas="1"] [data-testid="track-visual-enhancement"] + * div:has(> img):hover {
-    filter: brightness(0.95) saturate(1.22);
+    filter: brightness(0.96) saturate(1.25);
     opacity: 1;
 }
 
@@ -407,56 +694,81 @@ html[data-sd-npv-canvas="1"] [data-testid="track-visual-enhancement"] + * img {
     mask-image: none !important;
 }
 
-/* ── Enhanced Player Bar & Micro-Animations ──────────────────────────────── */
+html[data-sd-npv-canvas="1"] [data-testid="track-visual-enhancement"] img,
+html[data-sd-npv-canvas="1"] #Desktop_PanelContainer_Id [data-testid="cover-art-image"] {
+    border-radius: 12px;
+    box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.62);
+}
 
-html[data-sd-player-enhanced="1"] .Root__now-playing-bar,
+/* ── Enhanced Liquid Glass Player Bar & Luminous Pill Progress Bar ───────── */
+
 html[data-sd-player-enhanced="1"] [data-testid="now-playing-bar"] {
-    background-color: var(--sd-surface-strong) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(1.4);
-    backdrop-filter: blur(20px) saturate(1.4);
-    border: 1px solid var(--sd-border);
-    border-radius: var(--sd-radius);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-    transition: border-color 0.3s ease, box-shadow 0.4s ease;
+    background: rgba(10, 10, 14, 0.24) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+    border: none !important;
+    border-radius: var(--sd-radius) !important;
+    box-shadow: var(--sd-liquid-edge), 0 10px 28px -6px rgba(0, 0, 0, 0.45) !important;
+    transition: box-shadow 0.4s ease;
 }
 
 html[data-sd-player-enhanced="1"][data-sd-track-swap="1"] [data-testid="now-playing-bar"] {
-    border-color: rgba(var(--sd-accent-rgb), 0.32);
-    box-shadow: 0 8px 32px rgba(var(--sd-glow-rgb), 0.16);
+    box-shadow:
+        var(--sd-liquid-edge-strong),
+        0 12px 34px -6px rgba(var(--sd-glow-rgb), 0.24) !important;
 }
 
 html[data-sd-player-enhanced="1"] [data-testid="CoverSlotCollapsed__container"] img,
 html[data-sd-player-enhanced="1"] [data-testid="now-playing-widget"] img,
 html[data-sd-player-enhanced="1"] .main-nowPlayingWidget-coverArt img {
     border-radius: 8px;
-    box-shadow: 0 4px 18px rgba(var(--sd-glow-rgb), 0.36);
+    box-shadow: 0 8px 22px -4px rgba(0, 0, 0, 0.55), 0 0 18px rgba(var(--sd-glow-rgb), 0.28);
     transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease;
 }
 
 html[data-sd-player-enhanced="1"] [data-testid="now-playing-widget"] img:hover,
 html[data-sd-player-enhanced="1"] .main-nowPlayingWidget-coverArt img:hover {
     transform: scale(1.045);
-    box-shadow: 0 6px 24px rgba(var(--sd-glow-rgb), 0.52);
+    box-shadow: 0 10px 28px -4px rgba(0, 0, 0, 0.62), 0 0 24px rgba(var(--sd-glow-rgb), 0.45);
 }
 
-/* Progress & volume bars */
-html[data-sd-player-enhanced="1"] [data-testid="playback-progressbar"] [data-testid="progress-bar-background"],
+/* Luminous white pill progress & volume bars (matching Spicy Lyrics screenshot) */
+html[data-sd-player-enhanced="1"] [data-testid="now-playing-bar"],
+html[data-sd-player-enhanced="1"] [data-testid="playback-progressbar"],
+html[data-sd-player-enhanced="1"] [data-testid="volume-bar"],
+html[data-sd-player-enhanced="1"] .playback-bar {
+    --npb-progress-track-transform: scaleY(1) !important;
+    --progress-bar-color: rgba(255, 255, 255, 0.95) !important;
+    --fg-color: rgba(255, 255, 255, 0.95) !important;
+    --is-active-fg-color: #ffffff !important;
+    --bg-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+html[data-sd-player-enhanced="1"] [data-testid="playback-progressbar"] [class*="-progress-bar"],
+html[data-sd-player-enhanced="1"] [data-testid="volume-bar"] [class*="-progress-bar"],
+html[data-sd-player-enhanced="1"] .x-progressBar-progressBarBg,
 html[data-sd-player-enhanced="1"] .progress-bar__bg {
-    background-color: rgba(255, 255, 255, 0.16);
+    height: 6px !important;
+    block-size: 6px !important;
+    border-radius: 999px !important;
+    background-color: rgba(255, 255, 255, 0.22) !important;
 }
 
+html[data-sd-player-enhanced="1"] [data-testid="playback-progressbar"] [class*="-progress-bar__indicator"],
+html[data-sd-player-enhanced="1"] [data-testid="volume-bar"] [class*="-progress-bar__indicator"],
+html[data-sd-player-enhanced="1"] .x-progressBar-fillColor,
 html[data-sd-player-enhanced="1"] [data-testid="playback-progressbar"] [data-testid="progress-bar-foreground"],
-html[data-sd-player-enhanced="1"] [data-testid="playback-progressbar"] .progress-bar__fg,
 html[data-sd-player-enhanced="1"] .progress-bar__fg {
-    background: linear-gradient(90deg, var(--sd-accent), var(--sd-accent-active));
-    box-shadow: 0 0 10px rgba(var(--sd-glow-rgb), 0.5);
+    background: rgba(255, 255, 255, 0.95) !important;
+    border-radius: 999px !important;
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.35);
 }
 
 /* Album • Year line */
 #sd-track-year-line {
     font-size: 11px;
     line-height: 1.3;
-    color: rgba(255, 255, 255, 0.56);
+    color: var(--sd-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -465,12 +777,11 @@ html[data-sd-player-enhanced="1"] .progress-bar__fg {
 }
 
 #sd-track-year-line:hover {
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--sd-text-primary);
 }
 
 #sd-track-year-line .sd-year-dot {
-    color: var(--sd-accent);
-    opacity: 0.85;
+    color: rgba(255, 255, 255, 0.72);
 }
 
 /* ── Zen / Compact Mode ──────────────────────────────────────────────────── */
@@ -482,206 +793,355 @@ html[data-sd-zen="1"] [data-testid="whats-new-feed-button"] {
     display: none !important;
 }
 
-html[data-sd-zen="1"] .Root__nav-bar,
+html[data-sd-zen="1"] #Desktop_LeftSidebar_Id,
 html[data-sd-zen="1"] [data-testid="now-playing-bar"] {
-    opacity: 0.8;
+    opacity: 0.78;
     transition: opacity 0.26s ease;
 }
 
-html[data-sd-zen="1"] .Root__nav-bar:hover,
-html[data-sd-zen="1"] .Root__nav-bar:focus-within,
+html[data-sd-zen="1"] #Desktop_LeftSidebar_Id:hover,
+html[data-sd-zen="1"] #Desktop_LeftSidebar_Id:focus-within,
 html[data-sd-zen="1"] [data-testid="now-playing-bar"]:hover,
 html[data-sd-zen="1"] [data-testid="now-playing-bar"]:focus-within {
     opacity: 1;
 }
 
-html[data-sd-zen="1"] .Root__main-view,
-html[data-sd-zen="1"] .Root__right-sidebar aside {
-    border-color: rgba(255, 255, 255, 0.045);
-}
+/* ── Topbar Floating Liquid Glass Pill ───────────────────────────────────── */
 
-/* ── Topbar Quick Controls ───────────────────────────────────────────────── */
+#sd-topbar-pill,
+.sd-topbar-pill {
+    -webkit-app-region: no-drag !important;
+    pointer-events: auto !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    margin-right: 6px;
+    border-radius: 999px;
+    background: rgba(16, 16, 22, 0.26);
+    -webkit-backdrop-filter: blur(14px) saturate(1.5);
+    backdrop-filter: blur(14px) saturate(1.5);
+    box-shadow: var(--sd-liquid-edge);
+}
 
 .sd-topbar-btn {
     appearance: none;
-    pointer-events: auto;
+    -webkit-app-region: no-drag !important;
+    pointer-events: auto !important;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    margin-right: 4px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: none;
     border-radius: 50%;
-    background-color: rgba(16, 16, 22, 0.56);
-    color: rgba(255, 255, 255, 0.8);
+    background: transparent;
+    color: var(--sd-text-primary);
     cursor: pointer;
-    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+    transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s ease;
 }
 
 .sd-topbar-btn:hover {
-    background-color: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #fff;
+    background-color: rgba(255, 255, 255, 0.16);
     transform: scale(1.06);
 }
 
 .sd-topbar-btn.is-active {
-    background-color: rgba(var(--sd-accent-rgb), 0.24);
-    border-color: rgba(var(--sd-accent-rgb), 0.55);
-    color: var(--sd-accent-active);
+    background-color: rgba(255, 255, 255, 0.22);
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
 
-/* ── Settings Modal (Dark Frosted Glass) ─────────────────────────────────── */
+/* ── Two-Pane Liquid Glass Settings Modal (CEF no-drag safe!) ────────────── */
 
 #sd-settings-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 9999;
+    z-index: 99999;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
-    background-color: rgba(5, 5, 9, 0.56);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
+    padding: 68px 24px 28px;
+    background-color: rgba(4, 4, 8, 0.42);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    -webkit-app-region: no-drag !important;
+    pointer-events: auto !important;
     opacity: 1;
-    transition: opacity 0.2s ease;
+    transition: opacity 0.18s ease;
 }
 
-#sd-settings-backdrop.sd-hidden {
-    display: none;
+#sd-settings-backdrop.sd-hidden,
+#sd-settings-backdrop[hidden] {
+    display: none !important;
+    pointer-events: none !important;
     opacity: 0;
 }
 
-#sd-settings-modal {
-    width: min(520px, 100%);
-    max-height: min(86vh, 720px);
-    display: flex;
-    flex-direction: column;
+#sd-settings-modal,
+#sd-settings-modal * {
+    -webkit-app-region: no-drag !important;
+}
+
+#sd-settings-modal.sd-sp {
+    width: min(680px, 94vw);
+    height: min(540px, 80vh);
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
     overflow: hidden;
-    color: #f3f4f8;
-    background: rgba(16, 16, 22, 0.84);
-    -webkit-backdrop-filter: blur(28px) saturate(1.6);
-    backdrop-filter: blur(28px) saturate(1.6);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: var(--sd-text-primary);
+    background: rgba(16, 16, 24, 0.62);
+    -webkit-backdrop-filter: blur(32px) saturate(1.7);
+    backdrop-filter: blur(32px) saturate(1.7);
+    border: none;
     border-radius: 18px;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
+    box-shadow: var(--sd-liquid-edge-strong), var(--sd-liquid-cast);
     font-family: var(--font-family, "CircularSp", "Inter", system-ui, sans-serif);
 }
 
-.sd-modal-header {
+/* Left sidebar */
+.sd-sp-sidebar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 18px 22px 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+    padding: 20px 12px 16px;
+    background: rgba(0, 0, 0, 0.28);
+    box-shadow: inset -1px 0 0 var(--sd-hairline);
 }
 
-.sd-modal-titles {
+.sd-sp-brand {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 8px;
 }
 
-.sd-modal-titles h2 {
+.sd-sp-brand-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.sd-sp-title {
     margin: 0;
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
     color: #fff;
+}
+
+.sd-sp-version {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sd-text-tertiary);
 }
 
 .sd-status-pill {
     display: inline-flex;
     align-items: center;
-    padding: 3px 10px;
+    align-self: flex-start;
+    padding: 3px 9px;
     border-radius: 999px;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
-    color: var(--sd-accent-active);
-    background: rgba(var(--sd-accent-rgb), 0.15);
-    border: 1px solid rgba(var(--sd-accent-rgb), 0.34);
+    color: var(--sd-text-primary);
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.sd-sp-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.sd-sp-tab {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--sd-text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.sd-sp-tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.85;
+}
+
+.sd-sp-tab:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+}
+
+.sd-sp-tab.is-active,
+.sd-sp-tab[data-active] {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.sd-sp-tab:active {
+    transform: scale(0.98);
+}
+
+.sd-sp-sidebar-footer {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 4px;
+}
+
+.sd-reset-btn {
+    appearance: none;
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--sd-text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px var(--sd-hairline-strong);
+    transition: background-color 0.16s ease, transform 0.12s ease;
+}
+
+.sd-reset-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.sd-reset-btn:active {
+    transform: scale(0.98);
+}
+
+.sd-footer-hint {
+    text-align: center;
+    font-size: 11px;
+    color: var(--sd-text-tertiary);
+}
+
+/* Right pane */
+.sd-sp-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.sd-sp-pane-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 20px 12px;
+    box-shadow: inset 0 -1px 0 var(--sd-hairline);
+}
+
+.sd-sp-pane-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: #fff;
 }
 
 .sd-close-btn {
     appearance: none;
+    -webkit-app-region: no-drag !important;
+    pointer-events: auto !important;
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 30px;
     height: 30px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 0;
+    border: none;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.8);
-    font-size: 20px;
-    line-height: 1;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--sd-text-primary);
     cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .sd-close-btn:hover {
-    background: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.22);
     color: #fff;
+}
+
+.sd-close-btn:active {
+    transform: scale(0.94);
 }
 
 .sd-modal-body {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: 16px 22px 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
+    padding: 16px 20px 20px;
 }
 
-.sd-section {
+.sd-sp-pane {
     display: flex;
     flex-direction: column;
     gap: 10px;
 }
 
-.sd-section-title {
-    margin: 0 0 2px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.48);
+.sd-sp-pane[hidden] {
+    display: none !important;
 }
 
 .sd-field {
-    padding: 10px 12px;
+    padding: 11px 14px;
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.055);
+    background: rgba(255, 255, 255, 0.055);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px var(--sd-hairline);
 }
 
 .sd-field-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 8px;
+    margin-bottom: 9px;
 }
 
 .sd-field-label {
     font-size: 13px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.94);
+    color: var(--sd-text-primary);
 }
 
 .sd-field-desc {
     display: block;
     margin-top: 2px;
     font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.56);
+    color: var(--sd-text-secondary);
     line-height: 1.35;
 }
 
 .sd-field-value {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    color: var(--sd-accent-active);
+    color: #fff;
     font-weight: 600;
+    opacity: 0.9;
 }
 
 .sd-field-segmented {
@@ -694,40 +1154,43 @@ html[data-sd-zen="1"] .Root__right-sidebar aside {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    gap: 6px;
+    gap: 5px;
+    padding: 3px;
+    border-radius: 11px;
+    background: rgba(0, 0, 0, 0.24);
 }
 
 .sd-seg-btn {
     appearance: none;
-    padding: 7px 10px;
-    border-radius: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.04);
-    color: rgba(255, 255, 255, 0.72);
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--sd-text-secondary);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .sd-seg-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
     color: #fff;
+    background: rgba(255, 255, 255, 0.08);
 }
 
 .sd-seg-btn.is-active {
-    background: rgba(var(--sd-accent-rgb), 0.24);
-    border-color: rgba(var(--sd-accent-rgb), 0.62);
+    background: rgba(255, 255, 255, 0.18);
     color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .sd-range {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 5px;
+    height: 6px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.2);
     outline: none;
     cursor: pointer;
 }
@@ -735,17 +1198,17 @@ html[data-sd-zen="1"] .Root__right-sidebar aside {
 .sd-range::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     background: #fff;
-    border: 2px solid var(--sd-accent);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    border: none;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), 0 0 8px rgba(255, 255, 255, 0.35);
     transition: transform 0.14s ease;
 }
 
 .sd-range::-webkit-slider-thumb:hover {
-    transform: scale(1.15);
+    transform: scale(1.16);
 }
 
 .sd-field-toggle {
@@ -768,67 +1231,34 @@ html[data-sd-zen="1"] .Root__right-sidebar aside {
     height: 0;
 }
 
+/* iOS pill toggle matching Spicy Lyrics primitives.css */
 .sd-switch {
     position: relative;
     flex-shrink: 0;
-    width: 40px;
-    height: 22px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    transition: background 0.2s ease, border-color 0.2s ease;
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.14);
+    transition: background-color 0.22s ease;
 }
 
 .sd-switch::after {
     content: "";
     position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    background: rgba(255, 255, 255, 0.65);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
 }
 
 .sd-switch-input:checked + .sd-switch {
-    background: var(--sd-accent);
-    border-color: var(--sd-accent-active);
+    background: rgba(255, 255, 255, 0.92);
 }
 
 .sd-switch-input:checked + .sd-switch::after {
     transform: translateX(18px);
-}
-
-.sd-modal-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 22px 16px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.sd-footer-hint {
-    font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.46);
-}
-
-.sd-reset-btn {
-    appearance: none;
-    padding: 7px 14px;
-    border-radius: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.88);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.sd-reset-btn:hover {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.26);
+    background: #0a0a0e;
 }
