@@ -1,5 +1,5 @@
 /* ============================================================================
- * SpicyDynamic v1.1.0 — Pure Dark-Only Spicy Lyrics Liquid Glass Theme
+ * SpicyDynamic v1.1.2 — Pure Dark-Only Spicy Lyrics Liquid Glass Theme
  * Full Spotify 1.3.14 shell transparency, luminous Kawarp blur, zero red
  * Home header box, Liquid Glass panels/cards/chips/player, luminous white
  * pill progress bar, two-pane Settings Panel with CEF-safe close button.
@@ -58,6 +58,7 @@ div.ReactModalPortal:last-of-type::before {
     inset: 0;
     z-index: 0;
     overflow: hidden;
+    contain: strict;
     pointer-events: none;
     background-color: #09090c;
 }
@@ -316,15 +317,19 @@ div[data-testid="home-banner"]::after,
     opacity: 0 !important;
 }
 
-.main-entityHeader-backgroundColor:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-.main-actionBarBackground-background:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[data-testid="overscroll-background"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[data-testid="background-image"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[data-seamless-gradient]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[style*="--background-base-70"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[style*="--background-base-20"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[style*="--background-base-min-contrast"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
-[style*="--background-base-high-contrast"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]) {
+#main-view .main-entityHeader-backgroundColor:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view .main-actionBarBackground-background:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [data-testid="overscroll-background"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [data-testid="background-image"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [data-seamless-gradient]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [style*="--background-base-70"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [style*="--background-base-20"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [style*="--background-base-min-contrast"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+#main-view [style*="--background-base-high-contrast"]:not(button):not([role="button"]):not([class*="Chip"]):not([class*="chip"]):not(a):not(img):not(input):not([data-testid="tracklist-row"]),
+header[data-testid="topbar"] [style*="--background-base-70"],
+header[data-testid="topbar"] [style*="--background-base-20"],
+header[data-testid="topbar"] [style*="--background-base-min-contrast"],
+header[data-testid="topbar"] [style*="--background-base-high-contrast"] {
     background: transparent !important;
     background-color: transparent !important;
     background-image: none !important;
@@ -425,13 +430,13 @@ div[data-testid="home-banner"]::after,
         inset 0 0 0 1px rgba(255, 255, 255, 0.18) !important;
 }
 
-/* Transparent filter chip wrappers */
-div:has(> button[class*="legacy-chip"]),
-div:has(> div > button[class*="legacy-chip"]),
-[data-testid*="filter-chips"],
-[data-testid*="home-filter"],
-[class*="filterChips"],
-[class*="FilterChips"],
+/* Transparent filter chip wrappers (scoped to #main-view so Blink never scans lyrics DOM) */
+#main-view div:has(> button[class*="legacy-chip"]),
+#main-view div:has(> div > button[class*="legacy-chip"]),
+#main-view [data-testid*="filter-chips"],
+#main-view [data-testid*="home-filter"],
+#main-view [class*="filterChips"],
+#main-view [class*="FilterChips"],
 .main-home-filterChips,
 .main-home-filterChipsSection,
 .main-home-filterChipsContainer {

@@ -1,5 +1,5 @@
 /*!
- * SpicyDynamic v1.1.1
+ * SpicyDynamic v1.1.2
  * Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify
  * Rework of JulienMaille/spicetify-dynamic-theme styled after Spikerko/spicy-lyrics
  * Bundled offline with @kawarp/core — MIT License
@@ -413,7 +413,7 @@
   }
 
   // src/compat.js
-  var NPV_CANVAS_VIDEO_SELECTOR = ".canvasVideoContainerNPV video, [data-npv-root] [data-canvas-surface] video, aside video", SuspendController = class {
+  var NPV_CANVAS_VIDEO_SELECTOR = ".canvasVideoContainerNPV video, [data-npv-root] [data-canvas-surface] video, aside video", SIDEBAR_CARD_ANCESTORS = "aside, #Desktop_PanelContainer_Id, .Root__right-sidebar, #SpicyLyricsNPVCard", SuspendController = class {
     constructor(onChange) {
       this._reasons = /* @__PURE__ */ new Set(), this._onChange = typeof onChange == "function" ? onChange : null;
     }
@@ -434,46 +434,62 @@
   function isSpicyLyricsActive(doc = globalThis.document) {
     if (!doc || typeof doc.querySelector != "function") return !1;
     try {
-      if (doc.querySelector(".SpicyLyrics_Fullscreen")) return !0;
-      let page = doc.querySelector("#SpicyLyricsPage");
-      if (page) {
+      if (doc.body?.classList?.contains?.("SpicyLyrics_Fullscreen") || doc.querySelector(".SpicyLyrics_Fullscreen")) return !0;
+      let pages = typeof doc.querySelectorAll == "function" ? Array.from(doc.querySelectorAll("#SpicyLyricsPage")) : [doc.querySelector("#SpicyLyricsPage")].filter(Boolean);
+      for (let page of pages) {
+        if (page.classList?.contains?.("CardMode") || page.classList?.contains?.("TippyMode") || typeof page.closest == "function" && page.closest(SIDEBAR_CARD_ANCESTORS))
+          continue;
         let style = page.style;
         if (!(page.hidden === !0 || style?.display === "none" || style?.visibility === "hidden")) {
+          if (page.classList?.contains?.("Fullscreen")) return !0;
           if (typeof page.getBoundingClientRect == "function") {
             let rect = page.getBoundingClientRect();
-            return !!(rect && rect.width > 40 && rect.height > 40);
+            if (rect && rect.width > 160 && rect.height > 160) return !0;
+            continue;
           }
           return !0;
         }
       }
+      return !1;
     } catch {
       return !1;
     }
-    return !1;
   }
   function setupSpicyLyricsObserver(onStateChange) {
     let doc = globalThis.document;
-    if (!doc?.body || typeof MutationObserver != "function") return () => {
+    if (!doc?.body) return () => {
     };
-    let lastState = isSpicyLyricsActive(doc), scheduled = !1, check = () => {
-      scheduled = !1;
+    let lastState = isSpicyLyricsActive(doc), scheduled = !1, pageObserver = null, observedPage = null, attachPageObserver = () => {
+      let page = doc.querySelector("#SpicyLyricsPage");
+      page !== observedPage && (pageObserver && (pageObserver.disconnect(), pageObserver = null), observedPage = page, page && typeof MutationObserver == "function" && (pageObserver = new MutationObserver(() => scheduleCheck()), pageObserver.observe(page, {
+        attributes: !0,
+        attributeFilter: ["class", "style", "hidden"]
+      })));
+    }, check = () => {
+      scheduled = !1, attachPageObserver();
       let active = isSpicyLyricsActive(doc);
       active !== lastState && (lastState = active, onStateChange(active));
     }, scheduleCheck = () => {
       scheduled || (scheduled = !0, setTimeout(check, 60));
-    }, pageObserver = null, observedPage = null, attachPageObserver = () => {
-      let page = doc.querySelector("#SpicyLyricsPage");
-      page !== observedPage && (pageObserver && (pageObserver.disconnect(), pageObserver = null), observedPage = page, page && (pageObserver = new MutationObserver(() => scheduleCheck()), pageObserver.observe(page, {
+    }, observers = [];
+    if (typeof MutationObserver == "function") {
+      let bodyObs = new MutationObserver(() => scheduleCheck());
+      bodyObs.observe(doc.body, {
+        childList: !0,
+        subtree: !1,
         attributes: !0,
-        attributeFilter: ["class", "style", "hidden"]
-      })));
-    }, observer = new MutationObserver(() => {
-      attachPageObserver(), scheduleCheck();
-    });
-    observer.observe(doc.body, {
-      childList: !0,
-      subtree: !0
-    }), attachPageObserver();
+        attributeFilter: ["class"]
+      }), observers.push(bodyObs);
+      let mainView = doc.querySelector("#main-view, .main-view-container");
+      if (mainView) {
+        let mainObs = new MutationObserver(() => scheduleCheck());
+        mainObs.observe(mainView, {
+          childList: !0,
+          subtree: !1
+        }), observers.push(mainObs);
+      }
+    }
+    attachPageObserver(), doc.addEventListener("fullscreenchange", scheduleCheck);
     let unlistenHistory = null;
     try {
       let history = globalThis.Spicetify?.Platform?.History;
@@ -483,8 +499,13 @@
       }
     } catch {
     }
+    let pollId = setInterval(() => {
+      !doc.hidden && (!observedPage || !observedPage.isConnected) && check();
+    }, 1500);
     return onStateChange(lastState), () => {
-      if (observer.disconnect(), pageObserver && pageObserver.disconnect(), unlistenHistory)
+      clearInterval(pollId), doc.removeEventListener("fullscreenchange", scheduleCheck);
+      for (let obs of observers) obs.disconnect();
+      if (pageObserver && pageObserver.disconnect(), unlistenHistory)
         try {
           unlistenHistory();
         } catch {
@@ -1413,9 +1434,9 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }, dist_default = Kawarp;
 
   // src/background.js
-  var COVER_CACHE_MAX = 24, MAX_BACKING_PIXELS = 55e4, MIN_BACKING_W = 320, MIN_BACKING_H = 180, TRANSITION_MS = 900;
+  var COVER_CACHE_MAX = 24, MAX_BACKING_PIXELS = 55e4, MIN_BACKING_W = 320, MIN_BACKING_H = 180, TRANSITION_MS = 750;
   function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
-    let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, currentCoverUrl = null, currentDataUrl = null, currentImageData = null, appliedKawarpUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
+    let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, activeSettings = getSettings(), hasLoadedRealCover = !1, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, currentCoverUrl = null, currentDataUrl = null, currentImageData = null, appliedKawarpUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
       syncLoop(), emitStatus();
     });
     function getDecodeContext() {
@@ -1450,27 +1471,27 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       if (kawarp) return kawarp;
       if (kawarpFailed) return null;
       ensureDom();
-      let s = getSettings();
+      let s = activeSettings;
       try {
         return kawarp = new dist_default(canvasEl, {
           warpIntensity: 1,
           blurPasses: s.blurPasses,
           animationSpeed: 0.1,
-          transitionDuration: TRANSITION_MS,
+          transitionDuration: 0,
           saturation: 1.5,
           dithering: 8e-3,
           tintColor: [0, 0, 0],
           tintIntensity: computeTintIntensity(currentAccentHex),
           scale: 1
-        }), currentImageData ? (kawarp.loadFromImageData(currentImageData), appliedKawarpUrl = currentCoverUrl) : currentDataUrl ? (kawarp.loadBase64(currentDataUrl).catch(() => {
-        }), appliedKawarpUrl = currentCoverUrl) : kawarp.loadGradient(["#0c0c12", "#1c1f2e", "#10121a"], 135), kawarp;
+        }), currentImageData ? (kawarp.loadFromImageData(currentImageData), appliedKawarpUrl = currentCoverUrl, hasLoadedRealCover = !0, kawarp.transitionDuration = TRANSITION_MS) : currentDataUrl && (kawarp.loadBase64(currentDataUrl).catch(() => {
+        }), appliedKawarpUrl = currentCoverUrl, hasLoadedRealCover = !0, kawarp.transitionDuration = TRANSITION_MS), kawarp;
       } catch (err) {
         return kawarpFailed = !0, suspend.set("error", !0), console.warn("[SpicyDynamic] WebGL Kawarp init failed, falling back to static blur:", err), rootEl && (document.documentElement.dataset.sdBgMode = "static"), emitStatus(), null;
       }
     }
     function renderFrameNow(nowMs) {
       if (!kawarp) return;
-      let s = getSettings(), dt = lastMotionMs > 0 ? (nowMs - lastMotionMs) / 1e3 : 0.016;
+      let s = activeSettings, dt = lastMotionMs > 0 ? (nowMs - lastMotionMs) / 1e3 : 0.016;
       if (lastMotionMs = nowMs, s.musicReactive) {
         let playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? !1, posMs = globalThis.Spicetify?.Player?.getProgress?.() ?? 0;
         motionClock.step({
@@ -1481,16 +1502,16 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
           calm: !1,
           track: currentTrackMotion,
           intensity: s.motionIntensity
-        }), kawarp.scale = motionClock.scale, kawarp.renderFrame(motionClock.time);
+        }), Math.abs(kawarp.scale - motionClock.scale) > 5e-4 && (kawarp.scale = motionClock.scale), kawarp.renderFrame(motionClock.time);
       } else {
-        let playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? !1;
-        kawarp.animationSpeed = playing && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1, kawarp.scale = 1, kawarp.renderFrame();
+        let targetSpeed = (globalThis.Spicetify?.Player?.isPlaying?.() ?? !1) && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
+        kawarp.animationSpeed !== targetSpeed && (kawarp.animationSpeed = targetSpeed), kawarp.scale !== 1 && (kawarp.scale = 1), kawarp.renderFrame();
       }
     }
     function loop(nowMs) {
       if (!running) return;
       rafId = requestAnimationFrame(loop);
-      let s = getSettings(), frameBudget = 1e3 / Math.max(15, s.fpsCap || 30);
+      let frameBudget = 1e3 / Math.max(15, activeSettings.fpsCap || 30);
       if (!(lastFrameMs > 0 && nowMs - lastFrameMs < frameBudget - 1)) {
         lastFrameMs = nowMs;
         try {
@@ -1506,7 +1527,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       if (k) {
         running = !0, lastFrameMs = 0, lastMotionMs = performance.now();
         try {
-          k.renderFrame(getSettings().musicReactive ? motionClock.time : void 0);
+          k.renderFrame(activeSettings.musicReactive ? motionClock.time : void 0);
         } catch {
         }
         rafId = requestAnimationFrame(loop);
@@ -1516,7 +1537,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       running && (running = !1, rafId !== null && (cancelAnimationFrame(rafId), rafId = null));
     }
     function syncLoop() {
-      let wantDynamic = getSettings().bgMode === "dynamic" && !kawarpFailed;
+      let wantDynamic = activeSettings.bgMode === "dynamic" && !kawarpFailed;
       suspend.set("mode-off", !wantDynamic), suspend.isSuspended() ? stopLoop() : startLoop();
     }
     function crossfadeStaticSlide(dataUrl) {
@@ -1536,17 +1557,24 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     }
     function applyCoverEntry({ dataUrl, imageData }, sourceUrl = currentCoverUrl) {
       currentDataUrl = dataUrl, currentImageData = imageData || null;
-      let s = getSettings();
+      let s = activeSettings;
       if (kawarp) {
-        if (!(sourceUrl && sourceUrl === appliedKawarpUrl))
+        if (!(sourceUrl && sourceUrl === appliedKawarpUrl)) {
+          let instant = !hasLoadedRealCover || suspend.isSuspended() || !running;
           try {
             let targetTint = computeTintIntensity(currentAccentHex);
-            kawarp.tintIntensity !== targetTint && (kawarp.tintIntensity = targetTint), imageData && typeof kawarp.loadFromImageData == "function" ? (kawarp.loadFromImageData(imageData), appliedKawarpUrl = sourceUrl, suspend.isSuspended() && s.bgMode === "dynamic" && kawarp.renderFrame(s.musicReactive ? motionClock.time : void 0)) : dataUrl && (appliedKawarpUrl = sourceUrl, kawarp.loadBase64(dataUrl).then(() => {
-              suspend.isSuspended() && s.bgMode === "dynamic" && kawarp.renderFrame(s.musicReactive ? motionClock.time : void 0);
+            kawarp.tintIntensity !== targetTint && (kawarp.tintIntensity = targetTint), kawarp.transitionDuration = instant ? 0 : TRANSITION_MS, imageData && typeof kawarp.loadFromImageData == "function" ? (kawarp.loadFromImageData(imageData), appliedKawarpUrl = sourceUrl, hasLoadedRealCover = !0, renderFrameNow(performance.now()), kawarp.transitionDuration = TRANSITION_MS) : dataUrl && (appliedKawarpUrl = sourceUrl, kawarp.loadBase64(dataUrl).then(() => {
+              hasLoadedRealCover = !0, renderFrameNow(performance.now()), kawarp.transitionDuration = TRANSITION_MS;
             }).catch(() => {
+              kawarp.transitionDuration = TRANSITION_MS;
             }));
           } catch {
+            try {
+              kawarp.transitionDuration = TRANSITION_MS;
+            } catch {
+            }
           }
+        }
       } else s.bgMode === "dynamic" && !suspend.isSuspended() && ensureKawarp();
       s.bgMode === "static" ? crossfadeStaticSlide(dataUrl) : activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${dataUrl}")`);
     }
@@ -1593,15 +1621,15 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       currentTrackMotion = trackMotion || null, emitStatus();
     }
     function applySettings(settings) {
-      if (ensureDom(), kawarp)
+      if (activeSettings = settings || getSettings(), ensureDom(), kawarp)
         try {
-          kawarp.blurPasses !== settings.blurPasses && (kawarp.blurPasses = settings.blurPasses), kawarp.saturation !== 1.5 && (kawarp.saturation = 1.5), kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
+          kawarp.blurPasses !== activeSettings.blurPasses && (kawarp.blurPasses = activeSettings.blurPasses), kawarp.saturation !== 1.5 && (kawarp.saturation = 1.5), kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
         } catch {
         }
-      settings.bgMode === "static" && currentDataUrl && !activeStaticSlide ? crossfadeStaticSlide(currentDataUrl) : settings.bgMode === "static" && currentDataUrl && activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`), syncLoop(), emitStatus();
+      activeSettings.bgMode === "static" && currentDataUrl && !activeStaticSlide ? crossfadeStaticSlide(currentDataUrl) : activeSettings.bgMode === "static" && currentDataUrl && activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`), syncLoop(), emitStatus();
     }
     function getStatus() {
-      let s = getSettings();
+      let s = activeSettings;
       return {
         bgMode: kawarpFailed && s.bgMode === "dynamic" ? "static" : s.bgMode,
         running,
@@ -1861,7 +1889,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     static: "Static Blur",
     color: "Color Wash",
     off: "Off"
-  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.1.1";
+  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.1.2";
   function formatStatusText(status) {
     if (!status) return "Initializing\u2026";
     if (status.bgMode === "off") return "Background Off";
@@ -2198,7 +2226,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }
 
   // src/index.js
-  var VERSION = "1.1.1", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [70, 180, 400, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 400;
+  var VERSION = "1.1.2", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [60, 180, 450, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 1500;
   function waitForSpotify(cb) {
     if (globalThis.Spicetify?.Player && globalThis.Spicetify?.Platform && globalThis.document?.body) {
       cb();

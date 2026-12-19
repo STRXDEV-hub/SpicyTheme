@@ -18,15 +18,18 @@ const COVER_CACHE_MAX = 24;
 const MAX_BACKING_PIXELS = 550000;
 const MIN_BACKING_W = 320;
 const MIN_BACKING_H = 180;
-const TRANSITION_MS = 900;
+const TRANSITION_MS = 750;
 
 export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
-    const coverCache = new Map(); // httpUrl -> { dataUrl, fallbackHex }
+    const coverCache = new Map(); // httpUrl -> { dataUrl, imageData, fallbackHex }
     const motionClock = new MotionClock();
     const reducedMotionQuery =
         typeof window !== "undefined" && typeof window.matchMedia === "function"
             ? window.matchMedia("(prefers-reduced-motion: reduce)")
             : { matches: false };
+
+    let activeSettings = getSettings();
+    let hasLoadedRealCover = false;
 
     let rootEl = null;
     let canvasEl = null;
@@ -153,28 +156,30 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         if (kawarp) return kawarp;
         if (kawarpFailed) return null;
         ensureDom();
-        const s = getSettings();
+        const s = activeSettings;
         try {
             kawarp = new Kawarp(canvasEl, {
                 warpIntensity: 1.0,
                 blurPasses: s.blurPasses,
                 animationSpeed: 0.1,
-                transitionDuration: TRANSITION_MS,
+                transitionDuration: 0,
                 saturation: 1.5,
                 dithering: 0.008,
                 tintColor: [0, 0, 0],
                 tintIntensity: computeTintIntensity(currentAccentHex),
                 scale: 1
             });
-            // Feed the current image if it decoded before WebGL initialized.
+            // Feed the current image immediately if it decoded before WebGL initialized.
             if (currentImageData) {
                 kawarp.loadFromImageData(currentImageData);
                 appliedKawarpUrl = currentCoverUrl;
+                hasLoadedRealCover = true;
+                kawarp.transitionDuration = TRANSITION_MS;
             } else if (currentDataUrl) {
                 kawarp.loadBase64(currentDataUrl).catch(() => {});
                 appliedKawarpUrl = currentCoverUrl;
-            } else {
-                kawarp.loadGradient(["#0c0c12", "#1c1f2e", "#10121a"], 135);
+                hasLoadedRealCover = true;
+                kawarp.transitionDuration = TRANSITION_MS;
             }
             return kawarp;
         } catch (err) {
@@ -189,7 +194,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
 
     function renderFrameNow(nowMs) {
         if (!kawarp) return;
-        const s = getSettings();
+        const s = activeSettings;
         const dt = lastMotionMs > 0 ? (nowMs - lastMotionMs) / 1000 : 0.016;
         lastMotionMs = nowMs;
 
@@ -205,12 +210,15 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
                 track: currentTrackMotion,
                 intensity: s.motionIntensity
             });
-            kawarp.scale = motionClock.scale;
+            if (Math.abs(kawarp.scale - motionClock.scale) > 0.0005) {
+                kawarp.scale = motionClock.scale;
+            }
             kawarp.renderFrame(motionClock.time);
         } else {
             const playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? false;
-            kawarp.animationSpeed = playing && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
-            kawarp.scale = 1;
+            const targetSpeed = playing && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
+            if (kawarp.animationSpeed !== targetSpeed) kawarp.animationSpeed = targetSpeed;
+            if (kawarp.scale !== 1) kawarp.scale = 1;
             kawarp.renderFrame();
         }
     }
@@ -218,8 +226,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     function loop(nowMs) {
         if (!running) return;
         rafId = requestAnimationFrame(loop);
-        const s = getSettings();
-        const frameBudget = 1000 / Math.max(15, s.fpsCap || 30);
+        const frameBudget = 1000 / Math.max(15, activeSettings.fpsCap || 30);
         if (lastFrameMs > 0 && nowMs - lastFrameMs < frameBudget - 1) return;
         lastFrameMs = nowMs;
         try {
@@ -238,9 +245,9 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         running = true;
         lastFrameMs = 0;
         lastMotionMs = performance.now();
-        // Seed Kawarp's own frame clock and render one immediate frame so switching modes feels instant.
+        // Render one immediate frame so switching modes or resuming feels instant.
         try {
-            k.renderFrame(getSettings().musicReactive ? motionClock.time : undefined);
+            k.renderFrame(activeSettings.musicReactive ? motionClock.time : undefined);
         } catch {
             /* ignore */
         }
@@ -257,8 +264,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     }
 
     function syncLoop() {
-        const s = getSettings();
-        const wantDynamic = s.bgMode === "dynamic" && !kawarpFailed;
+        const wantDynamic = activeSettings.bgMode === "dynamic" && !kawarpFailed;
         suspend.set("mode-off", !wantDynamic);
         if (suspend.isSuspended()) {
             stopLoop();
@@ -303,32 +309,44 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     function applyCoverEntry({ dataUrl, imageData }, sourceUrl = currentCoverUrl) {
         currentDataUrl = dataUrl;
         currentImageData = imageData || null;
-        const s = getSettings();
+        const s = activeSettings;
         if (kawarp) {
             if (sourceUrl && sourceUrl === appliedKawarpUrl) {
                 // Already uploaded to WebGL; avoid restarting a redundant crossfade.
             } else {
+                const instant = !hasLoadedRealCover || suspend.isSuspended() || !running;
                 try {
                     const targetTint = computeTintIntensity(currentAccentHex);
                     if (kawarp.tintIntensity !== targetTint) {
                         kawarp.tintIntensity = targetTint;
                     }
+                    // When suspended or showing the very first cover, use duration 0 so
+                    // Kawarp renders 100% of the NEW cover immediately instead of freezing
+                    // at blendFactor=0 (100% previous cover!).
+                    kawarp.transitionDuration = instant ? 0 : TRANSITION_MS;
+
                     if (imageData && typeof kawarp.loadFromImageData === "function") {
                         kawarp.loadFromImageData(imageData);
                         appliedKawarpUrl = sourceUrl;
-                        if (suspend.isSuspended() && s.bgMode === "dynamic") {
-                            kawarp.renderFrame(s.musicReactive ? motionClock.time : undefined);
-                        }
+                        hasLoadedRealCover = true;
+                        renderFrameNow(performance.now());
+                        kawarp.transitionDuration = TRANSITION_MS;
                     } else if (dataUrl) {
                         appliedKawarpUrl = sourceUrl;
                         kawarp.loadBase64(dataUrl).then(() => {
-                            if (suspend.isSuspended() && s.bgMode === "dynamic") {
-                                kawarp.renderFrame(s.musicReactive ? motionClock.time : undefined);
-                            }
-                        }).catch(() => {});
+                            hasLoadedRealCover = true;
+                            renderFrameNow(performance.now());
+                            kawarp.transitionDuration = TRANSITION_MS;
+                        }).catch(() => {
+                            kawarp.transitionDuration = TRANSITION_MS;
+                        });
                     }
                 } catch {
-                    /* ignore */
+                    try {
+                        kawarp.transitionDuration = TRANSITION_MS;
+                    } catch {
+                        /* ignore */
+                    }
                 }
             }
         } else if (s.bgMode === "dynamic" && !suspend.isSuspended()) {
@@ -424,19 +442,20 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     }
 
     function applySettings(settings) {
+        activeSettings = settings || getSettings();
         ensureDom();
         if (kawarp) {
             try {
-                if (kawarp.blurPasses !== settings.blurPasses) kawarp.blurPasses = settings.blurPasses;
+                if (kawarp.blurPasses !== activeSettings.blurPasses) kawarp.blurPasses = activeSettings.blurPasses;
                 if (kawarp.saturation !== 1.5) kawarp.saturation = 1.5;
                 kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
             } catch {
                 /* ignore */
             }
         }
-        if (settings.bgMode === "static" && currentDataUrl && !activeStaticSlide) {
+        if (activeSettings.bgMode === "static" && currentDataUrl && !activeStaticSlide) {
             crossfadeStaticSlide(currentDataUrl);
-        } else if (settings.bgMode === "static" && currentDataUrl && activeStaticSlide) {
+        } else if (activeSettings.bgMode === "static" && currentDataUrl && activeStaticSlide) {
             activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`);
         }
         syncLoop();
@@ -444,7 +463,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     }
 
     function getStatus() {
-        const s = getSettings();
+        const s = activeSettings;
         return {
             bgMode: kawarpFailed && s.bgMode === "dynamic" ? "static" : s.bgMode,
             running,

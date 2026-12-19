@@ -1,12 +1,17 @@
 /**
  * Compatibility & runtime suspension coordinator:
  * - Multi-reason WebGL suspension controller
- * - Auto-detection of Spicy Lyrics page/fullscreen so two WebGL layers never fight
+ * - Auto-detection of Spicy Lyrics FULL page / fullscreen (NEVER triggers on the
+ *   small sidebar `#SpicyLyricsPage.CardMode` or tooltip `.TippyMode`!)
+ * - Low-overhead observers (zero `subtree: true` observer on `document.body`)
  * - Pauses Spotify's NPV Canvas video while the window is hidden
  */
 
 const NPV_CANVAS_VIDEO_SELECTOR =
     ".canvasVideoContainerNPV video, [data-npv-root] [data-canvas-surface] video, aside video";
+
+const SIDEBAR_CARD_ANCESTORS =
+    "aside, #Desktop_PanelContainer_Id, .Root__right-sidebar, #SpicyLyricsNPVCard";
 
 export class SuspendController {
     constructor(onChange) {
@@ -40,38 +45,76 @@ export class SuspendController {
 export function isSpicyLyricsActive(doc = globalThis.document) {
     if (!doc || typeof doc.querySelector !== "function") return false;
     try {
+        if (doc.body?.classList?.contains?.("SpicyLyrics_Fullscreen")) return true;
         if (doc.querySelector(".SpicyLyrics_Fullscreen")) return true;
-        const page = doc.querySelector("#SpicyLyricsPage");
-        if (page) {
-            // Spicy Lyrics may keep the node in the DOM hidden or display:none in some transitions.
+
+        const pages =
+            typeof doc.querySelectorAll === "function"
+                ? Array.from(doc.querySelectorAll("#SpicyLyricsPage"))
+                : [doc.querySelector("#SpicyLyricsPage")].filter(Boolean);
+
+        for (const page of pages) {
+            // Ignore the right-sidebar NPV lyrics card and hover tooltip modes!
+            if (page.classList?.contains?.("CardMode") || page.classList?.contains?.("TippyMode")) {
+                continue;
+            }
+            if (typeof page.closest === "function" && page.closest(SIDEBAR_CARD_ANCESTORS)) {
+                continue;
+            }
+
             const style = page.style;
-            const hidden =
+            if (
                 page.hidden === true ||
                 style?.display === "none" ||
-                style?.visibility === "hidden";
-            if (!hidden) {
-                if (typeof page.getBoundingClientRect === "function") {
-                    const rect = page.getBoundingClientRect();
-                    return Boolean(rect && rect.width > 40 && rect.height > 40);
-                }
-                return true;
+                style?.visibility === "hidden"
+            ) {
+                continue;
             }
+
+            if (page.classList?.contains?.("Fullscreen")) return true;
+
+            if (typeof page.getBoundingClientRect === "function") {
+                const rect = page.getBoundingClientRect();
+                if (rect && rect.width > 160 && rect.height > 160) return true;
+                continue;
+            }
+            return true;
         }
+        return false;
     } catch {
         return false;
     }
-    return false;
 }
 
 export function setupSpicyLyricsObserver(onStateChange) {
     const doc = globalThis.document;
-    if (!doc?.body || typeof MutationObserver !== "function") return () => {};
+    if (!doc?.body) return () => {};
 
     let lastState = isSpicyLyricsActive(doc);
     let scheduled = false;
+    let pageObserver = null;
+    let observedPage = null;
+
+    const attachPageObserver = () => {
+        const page = doc.querySelector("#SpicyLyricsPage");
+        if (page === observedPage) return;
+        if (pageObserver) {
+            pageObserver.disconnect();
+            pageObserver = null;
+        }
+        observedPage = page;
+        if (page && typeof MutationObserver === "function") {
+            pageObserver = new MutationObserver(() => scheduleCheck());
+            pageObserver.observe(page, {
+                attributes: true,
+                attributeFilter: ["class", "style", "hidden"]
+            });
+        }
+    };
 
     const check = () => {
         scheduled = false;
+        attachPageObserver();
         const active = isSpicyLyricsActive(doc);
         if (active !== lastState) {
             lastState = active;
@@ -85,36 +128,31 @@ export function setupSpicyLyricsObserver(onStateChange) {
         setTimeout(check, 60);
     };
 
-    let pageObserver = null;
-    let observedPage = null;
+    const observers = [];
+    if (typeof MutationObserver === "function") {
+        // Shallow observer on body catches top-level fullscreen portals & class toggles with minimal cost.
+        const bodyObs = new MutationObserver(() => scheduleCheck());
+        bodyObs.observe(doc.body, {
+            childList: true,
+            subtree: false,
+            attributes: true,
+            attributeFilter: ["class"]
+        });
+        observers.push(bodyObs);
 
-    const attachPageObserver = () => {
-        const page = doc.querySelector("#SpicyLyricsPage");
-        if (page === observedPage) return;
-        if (pageObserver) {
-            pageObserver.disconnect();
-            pageObserver = null;
-        }
-        observedPage = page;
-        if (page) {
-            pageObserver = new MutationObserver(() => scheduleCheck());
-            pageObserver.observe(page, {
-                attributes: true,
-                attributeFilter: ["class", "style", "hidden"]
+        const mainView = doc.querySelector("#main-view, .main-view-container");
+        if (mainView) {
+            const mainObs = new MutationObserver(() => scheduleCheck());
+            mainObs.observe(mainView, {
+                childList: true,
+                subtree: false
             });
+            observers.push(mainObs);
         }
-    };
+    }
 
-    const observer = new MutationObserver(() => {
-        attachPageObserver();
-        scheduleCheck();
-    });
-
-    observer.observe(doc.body, {
-        childList: true,
-        subtree: true
-    });
     attachPageObserver();
+    doc.addEventListener("fullscreenchange", scheduleCheck);
 
     let unlistenHistory = null;
     try {
@@ -127,10 +165,19 @@ export function setupSpicyLyricsObserver(onStateChange) {
         /* ignore */
     }
 
+    // Lightweight safety check only while no full #SpicyLyricsPage observer is attached.
+    const pollId = setInterval(() => {
+        if (!doc.hidden && (!observedPage || !observedPage.isConnected)) {
+            check();
+        }
+    }, 1500);
+
     onStateChange(lastState);
 
     return () => {
-        observer.disconnect();
+        clearInterval(pollId);
+        doc.removeEventListener("fullscreenchange", scheduleCheck);
+        for (const obs of observers) obs.disconnect();
         if (pageObserver) pageObserver.disconnect();
         if (unlistenHistory) {
             try {

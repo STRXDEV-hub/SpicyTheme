@@ -27,22 +27,87 @@ test("SuspendController tracks multiple independent reasons", () => {
     assert.equal(events.length, 4);
 });
 
-test("isSpicyLyricsActive detects visible Spicy Lyrics page and ignores hidden or collapsed ones", () => {
-    const makeDoc = (map) => ({
-        querySelector: (sel) => map[sel] ?? null
+test("isSpicyLyricsActive detects full Spicy Lyrics page and ignores CardMode/TippyMode/sidebar", () => {
+    const makeClassList = (names = []) => ({
+        contains: (name) => names.includes(name)
+    });
+    const makeDoc = (map, multi = null) => ({
+        body: { classList: makeClassList(map._bodyClasses || []) },
+        querySelector: (sel) => map[sel] ?? null,
+        querySelectorAll: (sel) => {
+            if (multi && multi[sel]) return multi[sel];
+            return map[sel] ? [map[sel]] : [];
+        }
     });
 
     assert.equal(isSpicyLyricsActive(makeDoc({})), false);
-    assert.equal(isSpicyLyricsActive(makeDoc({ "#SpicyLyricsPage": { hidden: false, style: {} } })), true);
     assert.equal(
         isSpicyLyricsActive(
             makeDoc({
                 "#SpicyLyricsPage": {
                     hidden: false,
                     style: {},
+                    classList: makeClassList([]),
                     getBoundingClientRect: () => ({ width: 800, height: 600 })
                 }
             })
+        ),
+        true
+    );
+    // Right-sidebar NPV lyrics card (#SpicyLyricsPage.CardMode, even > 160x160!) MUST return false!
+    assert.equal(
+        isSpicyLyricsActive(
+            makeDoc({
+                "#SpicyLyricsPage": {
+                    hidden: false,
+                    style: {},
+                    classList: makeClassList(["CardMode"]),
+                    getBoundingClientRect: () => ({ width: 320, height: 280 })
+                }
+            })
+        ),
+        false
+    );
+    assert.equal(
+        isSpicyLyricsActive(
+            makeDoc({
+                "#SpicyLyricsPage": {
+                    hidden: false,
+                    style: {},
+                    classList: makeClassList(["TippyMode"]),
+                    getBoundingClientRect: () => ({ width: 470, height: 540 })
+                }
+            })
+        ),
+        false
+    );
+    // Inside right sidebar ancestor MUST return false even without CardMode class
+    assert.equal(
+        isSpicyLyricsActive(
+            makeDoc({
+                "#SpicyLyricsPage": {
+                    hidden: false,
+                    style: {},
+                    classList: makeClassList([]),
+                    closest: () => ({}),
+                    getBoundingClientRect: () => ({ width: 320, height: 400 })
+                }
+            })
+        ),
+        false
+    );
+    // If both sidebar CardMode AND a full page exist, full page MUST return true
+    assert.equal(
+        isSpicyLyricsActive(
+            makeDoc(
+                {},
+                {
+                    "#SpicyLyricsPage": [
+                        { hidden: false, style: {}, classList: makeClassList(["CardMode"]), getBoundingClientRect: () => ({ width: 320, height: 280 }) },
+                        { hidden: false, style: {}, classList: makeClassList(["Fullscreen"]), getBoundingClientRect: () => ({ width: 1280, height: 720 }) }
+                    ]
+                }
+            )
         ),
         true
     );
@@ -61,6 +126,7 @@ test("isSpicyLyricsActive detects visible Spicy Lyrics page and ignores hidden o
     assert.equal(isSpicyLyricsActive(makeDoc({ "#SpicyLyricsPage": { hidden: true, style: {} } })), false);
     assert.equal(isSpicyLyricsActive(makeDoc({ "#SpicyLyricsPage": { hidden: false, style: { display: "none" } } })), false);
     assert.equal(isSpicyLyricsActive(makeDoc({ ".SpicyLyrics_Fullscreen": {} })), true);
+    assert.equal(isSpicyLyricsActive(makeDoc({ _bodyClasses: ["SpicyLyrics_Fullscreen"] })), true);
 });
 
 test("built spicy-dynamic.js bundle exists, parses cleanly, and has zero CDN imports", () => {

@@ -22,12 +22,12 @@ import { createBackgroundEngine } from "./background.js";
 import { createPlayerEnhancements, getCoverInfo, readDomNowPlayingCover } from "./playerEnhancements.js";
 import { createSettingsUI } from "./settingsUI.js";
 
-const VERSION = typeof __SD_VERSION__ !== "undefined" ? __SD_VERSION__ : "1.1.1";
+const VERSION = typeof __SD_VERSION__ !== "undefined" ? __SD_VERSION__ : "1.1.2";
 const COLOR_CACHE_MAX = 200;
-const PROBE_DELAYS_MS = [70, 180, 400, 900];
+const PROBE_DELAYS_MS = [60, 180, 450, 900];
 const STALE_COVER_GUARD_MS = 650;
 const DOM_FALLBACK_AFTER_MS = 180;
-const WATCHER_INTERVAL_MS = 400;
+const WATCHER_INTERVAL_MS = 1500;
 
 function waitForSpotify(cb) {
     if (
