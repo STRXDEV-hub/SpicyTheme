@@ -1,0 +1,484 @@
+/**
+ * Backdrop engine: manages #sd-bg-root with 4 seamless modes:
+ * - dynamic: bundled @kawarp/core WebGL Kawase warp + Music-Reactive MotionClock
+ * - static:  double-buffered Spicy Lyrics Exp_RefinedBackground overhang blur
+ * - color:   layered deep + wash + dark fade driven by cover accent palette
+ * - off:     solid base canvas
+ *
+ * Single 128x128 offscreen canvas decode per cover URL feeds BOTH Kawarp and
+ * fallback palette extraction (no duplicate downloads, no Vibrant.min.js).
+ */
+
+import Kawarp from "@kawarp/core";
+import { extractDominantColorFromCanvas, getLuminance, isRedDominantHex, isValidHex } from "./color.js";
+import { MotionClock } from "./motion.js";
+import { SuspendController } from "./compat.js";
+
+const COVER_CACHE_MAX = 24;
+const MAX_BACKING_PIXELS = 550000;
+const MIN_BACKING_W = 320;
+const MIN_BACKING_H = 180;
+const TRANSITION_MS = 1000;
+
+export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
+    const coverCache = new Map(); // httpUrl -> { dataUrl, fallbackHex }
+    const motionClock = new MotionClock();
+    const reducedMotionQuery =
+        typeof window !== "undefined" && typeof window.matchMedia === "function"
+            ? window.matchMedia("(prefers-reduced-motion: reduce)")
+            : { matches: false };
+
+    let rootEl = null;
+    let canvasEl = null;
+    let staticLayerEl = null;
+    let colorLayerEl = null;
+    let vignetteEl = null;
+
+    let kawarp = null;
+    let kawarpFailed = false;
+    let rafId = null;
+    let lastFrameMs = 0;
+    let lastMotionMs = 0;
+    let running = false;
+
+    let currentCoverUrl = null;
+    let currentDataUrl = null;
+    let currentAccentHex = "#1db954";
+    let currentTrackMotion = null;
+    let activeStaticSlide = null;
+    let pendingDecodeUrl = null;
+    let resizeTimer = null;
+
+    let decodeCanvas = null;
+    let decodeCtx = null;
+
+    const suspend = new SuspendController(() => {
+        syncLoop();
+        emitStatus();
+    });
+
+    function getDecodeContext() {
+        if (!decodeCanvas) {
+            decodeCanvas = document.createElement("canvas");
+            decodeCanvas.width = 128;
+            decodeCanvas.height = 128;
+            decodeCtx = decodeCanvas.getContext("2d", { willReadFrequently: true });
+        }
+        return decodeCtx;
+    }
+
+    function ensureDom() {
+        if (rootEl && rootEl.isConnected) return rootEl;
+        const doc = document;
+        const existing = doc.getElementById("sd-bg-root");
+        if (existing) {
+            rootEl = existing;
+            canvasEl = existing.querySelector("#sd-kawarp-canvas");
+            staticLayerEl = existing.querySelector("#sd-static-layer");
+            colorLayerEl = existing.querySelector("#sd-color-layer");
+            vignetteEl = existing.querySelector("#sd-vignette-layer");
+            return rootEl;
+        }
+
+        rootEl = doc.createElement("div");
+        rootEl.id = "sd-bg-root";
+        rootEl.setAttribute("aria-hidden", "true");
+
+        canvasEl = doc.createElement("canvas");
+        canvasEl.id = "sd-kawarp-canvas";
+
+        staticLayerEl = doc.createElement("div");
+        staticLayerEl.id = "sd-static-layer";
+
+        colorLayerEl = doc.createElement("div");
+        colorLayerEl.id = "sd-color-layer";
+
+        vignetteEl = doc.createElement("div");
+        vignetteEl.id = "sd-vignette-layer";
+
+        rootEl.append(canvasEl, staticLayerEl, colorLayerEl, vignetteEl);
+        if (doc.body?.firstChild) doc.body.insertBefore(rootEl, doc.body.firstChild);
+        else if (doc.body) doc.body.appendChild(rootEl);
+        else doc.documentElement.appendChild(rootEl);
+
+        fitCanvas();
+        window.addEventListener("resize", onResize, { passive: true });
+        return rootEl;
+    }
+
+    function onResize() {
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            resizeTimer = null;
+            fitCanvas();
+        }, 150);
+    }
+
+    function fitCanvas() {
+        if (!canvasEl) return;
+        const w = window.innerWidth || 1280;
+        const h = window.innerHeight || 720;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        let pw = (w * dpr) / 2;
+        let ph = (h * dpr) / 2;
+        const cap = Math.sqrt(MAX_BACKING_PIXELS / Math.max(1, pw * ph));
+        if (cap < 1) {
+            pw *= cap;
+            ph *= cap;
+        }
+        const cw = Math.max(MIN_BACKING_W, Math.round(pw));
+        const ch = Math.max(MIN_BACKING_H, Math.round(ph));
+        if (canvasEl.width === cw && canvasEl.height === ch) return;
+        canvasEl.width = cw;
+        canvasEl.height = ch;
+        if (kawarp) {
+            try {
+                kawarp.resize();
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
+    function computeTintIntensity(hex) {
+        const luma = isValidHex(hex) ? getLuminance(hex) : 0.45;
+        if (isRedDominantHex(hex)) return 0.78;
+        return Math.min(0.92, Math.max(0.45, 0.48 + 0.42 * luma));
+    }
+
+    function ensureKawarp() {
+        if (kawarp) return kawarp;
+        if (kawarpFailed) return null;
+        ensureDom();
+        const s = getSettings();
+        try {
+            kawarp = new Kawarp(canvasEl, {
+                warpIntensity: 1.0,
+                blurPasses: s.blurPasses,
+                animationSpeed: 0.1,
+                transitionDuration: TRANSITION_MS,
+                saturation: s.saturation,
+                dithering: 0.008,
+                tintColor: [0, 0, 0],
+                tintIntensity: computeTintIntensity(currentAccentHex),
+                scale: 1
+            });
+            // Feed the current image if it decoded before WebGL initialized.
+            if (currentDataUrl) {
+                kawarp.loadBase64(currentDataUrl).catch(() => {});
+            } else {
+                kawarp.loadGradient(["#0c0c12", "#1c1f2e", "#10121a"], 135);
+            }
+            return kawarp;
+        } catch (err) {
+            kawarpFailed = true;
+            suspend.set("error", true);
+            console.warn("[SpicyDynamic] WebGL Kawarp init failed, falling back to static blur:", err);
+            if (rootEl) document.documentElement.dataset.sdBgMode = "static";
+            emitStatus();
+            return null;
+        }
+    }
+
+    function renderFrameNow(nowMs) {
+        if (!kawarp) return;
+        const s = getSettings();
+        const dt = lastMotionMs > 0 ? (nowMs - lastMotionMs) / 1000 : 0.016;
+        lastMotionMs = nowMs;
+
+        if (s.musicReactive) {
+            const playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? false;
+            const posMs = globalThis.Spicetify?.Player?.getProgress?.() ?? 0;
+            motionClock.step({
+                dt,
+                position: posMs / 1000,
+                playing,
+                reducedMotion: reducedMotionQuery.matches,
+                calm: false,
+                track: currentTrackMotion,
+                intensity: s.motionIntensity
+            });
+            kawarp.scale = motionClock.scale;
+            kawarp.renderFrame(motionClock.time);
+        } else {
+            const playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? false;
+            kawarp.animationSpeed = playing && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
+            kawarp.scale = 1;
+            kawarp.renderFrame();
+        }
+    }
+
+    function loop(nowMs) {
+        if (!running) return;
+        rafId = requestAnimationFrame(loop);
+        const s = getSettings();
+        const frameBudget = 1000 / Math.max(15, s.fpsCap || 30);
+        if (lastFrameMs > 0 && nowMs - lastFrameMs < frameBudget - 1) return;
+        lastFrameMs = nowMs;
+        try {
+            renderFrameNow(nowMs);
+        } catch (err) {
+            console.warn("[SpicyDynamic] Kawarp render error:", err);
+            stopLoop();
+            suspend.set("error", true);
+        }
+    }
+
+    function startLoop() {
+        if (running) return;
+        const k = ensureKawarp();
+        if (!k) return;
+        running = true;
+        lastFrameMs = 0;
+        lastMotionMs = performance.now();
+        // Seed Kawarp's own frame clock and render one immediate frame so switching modes feels instant.
+        try {
+            k.renderFrame(getSettings().musicReactive ? motionClock.time : undefined);
+        } catch {
+            /* ignore */
+        }
+        rafId = requestAnimationFrame(loop);
+    }
+
+    function stopLoop() {
+        if (!running) return;
+        running = false;
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+    }
+
+    function syncLoop() {
+        const s = getSettings();
+        const wantDynamic = s.bgMode === "dynamic" && !kawarpFailed;
+        suspend.set("mode-off", !wantDynamic);
+        if (suspend.isSuspended()) {
+            stopLoop();
+        } else {
+            startLoop();
+        }
+    }
+
+    function crossfadeStaticSlide(dataUrl) {
+        ensureDom();
+        if (!staticLayerEl || !dataUrl) return;
+        const prev = activeStaticSlide;
+        const slide = document.createElement("div");
+        slide.className = "sd-static-slide sd-pending";
+        slide.style.setProperty("--sd-cover-image", `url("${dataUrl}")`);
+        staticLayerEl.appendChild(slide);
+
+        // Force frame commit before triggering fade/settle animation.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                slide.classList.remove("sd-pending");
+                slide.classList.add("sd-transition-in");
+                if (prev && prev !== slide) {
+                    prev.classList.remove("sd-transition-in");
+                    prev.classList.add("sd-transition-away");
+                    setTimeout(() => {
+                        if (prev.parentNode === staticLayerEl) prev.remove();
+                    }, 620);
+                }
+            });
+        });
+        activeStaticSlide = slide;
+
+        // Safety cap: never leave more than 2 slides mounted after rapid skips.
+        while (staticLayerEl.children.length > 2) {
+            const first = staticLayerEl.firstElementChild;
+            if (first && first !== activeStaticSlide) first.remove();
+            else break;
+        }
+    }
+
+    function applyCoverData(dataUrl) {
+        currentDataUrl = dataUrl;
+        const s = getSettings();
+        if (kawarp) {
+            try {
+                kawarp.loadBase64(dataUrl).then(() => {
+                    if (suspend.isSuspended() && s.bgMode === "dynamic") {
+                        // Keep latest cover ready when paused.
+                        kawarp.renderFrame(s.musicReactive ? motionClock.time : undefined);
+                    }
+                }).catch(() => {});
+            } catch {
+                /* ignore */
+            }
+        } else if (s.bgMode === "dynamic" && !suspend.isSuspended()) {
+            ensureKawarp();
+        }
+
+        if (s.bgMode === "static") {
+            crossfadeStaticSlide(dataUrl);
+        } else if (activeStaticSlide) {
+            // Keep the CSS var fresh so switching to Static Blur later is instantaneous.
+            activeStaticSlide.style.setProperty("--sd-cover-image", `url("${dataUrl}")`);
+        }
+    }
+
+    function setCoverUrl(httpUrl, { needsFallbackColor = false } = {}) {
+        ensureDom();
+        if (!httpUrl || !/^https?:/i.test(httpUrl)) return;
+        currentCoverUrl = httpUrl;
+        pendingDecodeUrl = httpUrl;
+
+        const cached = coverCache.get(httpUrl);
+        if (cached) {
+            applyCoverData(cached.dataUrl);
+            if (needsFallbackColor && cached.fallbackHex && onFallbackColor) {
+                onFallbackColor(cached.fallbackHex, httpUrl);
+            }
+            return;
+        }
+
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+            try {
+                const cx = getDecodeContext();
+                if (!cx || !decodeCanvas) return;
+                const size = 128;
+                const iw = img.naturalWidth || size;
+                const ih = img.naturalHeight || size;
+                const scale = Math.max(size / iw, size / ih);
+                const dw = iw * scale;
+                const dh = ih * scale;
+                cx.clearRect(0, 0, size, size);
+                cx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+
+                const dataUrl = decodeCanvas.toDataURL("image/jpeg", 0.84);
+                let fallbackHex = null;
+                try {
+                    const imageData = cx.getImageData(0, 0, size, size);
+                    fallbackHex = extractDominantColorFromCanvas(imageData);
+                } catch {
+                    /* ignore */
+                }
+
+                if (coverCache.size >= COVER_CACHE_MAX) {
+                    const oldest = coverCache.keys().next().value;
+                    if (oldest !== undefined) coverCache.delete(oldest);
+                }
+                coverCache.set(httpUrl, { dataUrl, fallbackHex });
+
+                if (pendingDecodeUrl !== httpUrl) return;
+                applyCoverData(dataUrl);
+                if (needsFallbackColor && fallbackHex && onFallbackColor) {
+                    onFallbackColor(fallbackHex, httpUrl);
+                }
+            } catch {
+                /* ignore CORS/canvas decode failures */
+            }
+        };
+        img.onerror = () => {
+            /* keep previous frame — never flash black */
+        };
+        img.src = httpUrl;
+    }
+
+    function setAccent(hex) {
+        if (!isValidHex(hex)) return;
+        currentAccentHex = hex;
+        if (kawarp) {
+            try {
+                kawarp.tintColor = [0, 0, 0];
+                kawarp.tintIntensity = computeTintIntensity(hex);
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
+    function setTrackMotion(trackMotion) {
+        currentTrackMotion = trackMotion || null;
+        emitStatus();
+    }
+
+    function applySettings(settings) {
+        ensureDom();
+        if (kawarp) {
+            try {
+                if (kawarp.blurPasses !== settings.blurPasses) kawarp.blurPasses = settings.blurPasses;
+                if (kawarp.saturation !== settings.saturation) kawarp.saturation = settings.saturation;
+                kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
+            } catch {
+                /* ignore */
+            }
+        }
+        if (settings.bgMode === "static" && currentDataUrl && !activeStaticSlide) {
+            crossfadeStaticSlide(currentDataUrl);
+        } else if (settings.bgMode === "static" && currentDataUrl && activeStaticSlide) {
+            activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`);
+        }
+        syncLoop();
+        emitStatus();
+    }
+
+    function getStatus() {
+        const s = getSettings();
+        return {
+            bgMode: kawarpFailed && s.bgMode === "dynamic" ? "static" : s.bgMode,
+            running,
+            suspended: suspend.isSuspended(),
+            suspendReasons: suspend.getReasons(),
+            fpsCap: s.fpsCap,
+            trackAnalyzed: currentTrackMotion !== null,
+            musicReactive: s.musicReactive,
+            kawarpFailed,
+            hasCover: Boolean(currentDataUrl),
+            coverUrl: currentCoverUrl
+        };
+    }
+
+    function emitStatus() {
+        if (typeof onStatusChange === "function") {
+            try {
+                onStatusChange(getStatus());
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
+    function setSuspended(reason, isSuspended) {
+        suspend.set(reason, isSuspended);
+    }
+
+    function getCoverFallbackColor(httpUrl) {
+        return coverCache.get(httpUrl)?.fallbackHex ?? null;
+    }
+
+    function dispose() {
+        stopLoop();
+        window.removeEventListener("resize", onResize);
+        if (resizeTimer) clearTimeout(resizeTimer);
+        if (kawarp) {
+            try {
+                kawarp.dispose();
+            } catch {
+                /* ignore */
+            }
+            kawarp = null;
+        }
+        if (rootEl && rootEl.parentNode) rootEl.remove();
+    }
+
+    return {
+        init: () => {
+            ensureDom();
+            syncLoop();
+            emitStatus();
+        },
+        setCoverUrl,
+        setAccent,
+        setTrackMotion,
+        setSuspended,
+        applySettings,
+        getStatus,
+        getCoverFallbackColor,
+        dispose
+    };
+}

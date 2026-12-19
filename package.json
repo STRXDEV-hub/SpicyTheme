@@ -1,0 +1,30 @@
+{
+  "name": "spicy-dynamic-theme",
+  "version": "1.0.0",
+  "description": "Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "spicetify",
+    "spotify",
+    "theme",
+    "dynamic",
+    "kawarp",
+    "spicy-lyrics",
+    "blur"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/STRXDEV-hub/spicy-dynamic-theme.git"
+  },
+  "dependencies": {
+    "@kawarp/core": "^1.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
