@@ -1,8 +1,9 @@
 /**
- * SpicyDynamic settings store — pure logic + DOM projection.
+ * SpicyTheme settings store — pure logic + DOM projection.
  */
 
-export const SETTINGS_STORAGE_KEY = "spicy-dynamic:settings:v2";
+export const SETTINGS_STORAGE_KEY = "spicy-theme:settings:v2";
+const LEGACY_STORAGE_KEY = "spicy-dynamic:settings:v2";
 
 export const BG_MODES = Object.freeze(["dynamic", "static", "color", "off"]);
 export const FPS_CAPS = Object.freeze([15, 30, 60]);
@@ -61,7 +62,7 @@ export function sanitizeSettings(raw) {
 export function loadSettings(storage = globalThis.localStorage) {
     try {
         if (!storage || typeof storage.getItem !== "function") return { ...DEFAULT_SETTINGS };
-        const raw = storage.getItem(SETTINGS_STORAGE_KEY);
+        const raw = storage.getItem(SETTINGS_STORAGE_KEY) || storage.getItem(LEGACY_STORAGE_KEY);
         if (!raw) return { ...DEFAULT_SETTINGS };
         return sanitizeSettings(JSON.parse(raw));
     } catch {

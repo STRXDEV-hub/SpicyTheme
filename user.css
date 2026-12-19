@@ -1,5 +1,5 @@
 /* ============================================================================
- * SpicyDynamic v1.1.2 — Pure Dark-Only Spicy Lyrics Liquid Glass Theme
+ * SpicyTheme v1.2.0 — Pure Dark-Only Spicy Lyrics Liquid Glass Theme
  * Full Spotify 1.3.14 shell transparency, luminous Kawarp blur, zero red
  * Home header box, Liquid Glass panels/cards/chips/player, luminous white
  * pill progress bar, two-pane Settings Panel with CEF-safe close button.
@@ -42,7 +42,7 @@
     --sd-radius: 14px;
     --sd-radius-sm: 10px;
     --colormatrix: none;
-    --warning_message: "Install 'spicy-dynamic.js' in Spicetify Extensions to enable SpicyDynamic.";
+    --warning_message: "Install 'spicy-theme.js' in Spicetify Extensions to enable SpicyTheme.";
 }
 
 div.ReactModalPortal:last-of-type::before {

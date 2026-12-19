@@ -129,9 +129,9 @@ test("isSpicyLyricsActive detects full Spicy Lyrics page and ignores CardMode/Ti
     assert.equal(isSpicyLyricsActive(makeDoc({ _bodyClasses: ["SpicyLyrics_Fullscreen"] })), true);
 });
 
-test("built spicy-dynamic.js bundle exists, parses cleanly, and has zero CDN imports", () => {
-    const bundlePath = resolve(root, "spicy-dynamic.js");
-    assert.ok(existsSync(bundlePath), "spicy-dynamic.js must exist — run npm run build first");
+test("built spicy-theme.js bundle exists, parses cleanly, and has zero CDN imports", () => {
+    const bundlePath = resolve(root, "spicy-theme.js");
+    assert.ok(existsSync(bundlePath), "spicy-theme.js must exist — run npm run build first");
     const code = readFileSync(bundlePath, "utf8");
     assert.ok(code.length > 20_000, "bundle looks unexpectedly tiny");
     assert.doesNotMatch(code, /cdn\.jsdelivr\.net/i);

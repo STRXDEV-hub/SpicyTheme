@@ -1,5 +1,5 @@
 /**
- * SpicyDynamic entry point — wires settings, color extraction, Kawarp backdrop,
+ * SpicyTheme entry point — wires settings, color extraction, Kawarp backdrop,
  * Music-Reactive audio analysis, compatibility guards, player enhancements, and UI.
  *
  * Includes reactive track/cover hydration guard so Spotify 1.3.x delayed metadata
@@ -22,7 +22,7 @@ import { createBackgroundEngine } from "./background.js";
 import { createPlayerEnhancements, getCoverInfo, readDomNowPlayingCover } from "./playerEnhancements.js";
 import { createSettingsUI } from "./settingsUI.js";
 
-const VERSION = typeof __SD_VERSION__ !== "undefined" ? __SD_VERSION__ : "1.1.2";
+const VERSION = typeof __SD_VERSION__ !== "undefined" ? __SD_VERSION__ : "1.2.0";
 const COLOR_CACHE_MAX = 200;
 const PROBE_DELAYS_MS = [60, 180, 450, 900];
 const STALE_COVER_GUARD_MS = 650;
@@ -343,7 +343,7 @@ function boot() {
 
     syncPlaybackState(null);
 
-    globalThis.SpicyDynamic = {
+    globalThis.SpicyTheme = {
         version: VERSION,
         openSettings: () => settingsUI.open(),
         closeSettings: () => settingsUI.close(),
@@ -357,10 +357,11 @@ function boot() {
         }),
         resync: () => syncPlaybackState(null)
     };
+    globalThis.SpicyDynamic = globalThis.SpicyTheme;
 
     try {
         if (typeof globalThis.Spicetify.showNotification === "function") {
-            globalThis.Spicetify.showNotification(`SpicyDynamic v${VERSION} active`);
+            globalThis.Spicetify.showNotification(`SpicyTheme v${VERSION} active`);
         }
     } catch {
         /* ignore */

@@ -28,7 +28,7 @@ test("sanitizeSettings clamps out-of-range and invalid fields", () => {
         motionIntensity: 0.1,
         zenMode: "yes"
     });
-    assert.equal(SETTINGS_STORAGE_KEY, "spicy-dynamic:settings:v2");
+    assert.equal(SETTINGS_STORAGE_KEY, "spicy-theme:settings:v2");
     assert.equal(DEFAULT_SETTINGS.saturation, 1.55);
     assert.equal(DEFAULT_SETTINGS.brightness, 0.64);
     assert.equal(DEFAULT_SETTINGS.vignette, 0.3);
@@ -66,6 +66,14 @@ test("settings store persists to storage and notifies subscribers", () => {
     store.reset();
     assert.equal(seen.length, 1);
     assert.equal(store.get().bgMode, DEFAULT_SETTINGS.bgMode);
+});
+
+test("loadSettings falls back to legacy spicy-dynamic storage key", () => {
+    const storage = createMemoryStorage();
+    storage.setItem("spicy-dynamic:settings:v2", JSON.stringify({ bgMode: "static", zenMode: true }));
+    const loaded = loadSettings(storage);
+    assert.equal(loaded.bgMode, "static");
+    assert.equal(loaded.zenMode, true);
 });
 
 test("applySettingsToDom sets data attributes and CSS vars", () => {

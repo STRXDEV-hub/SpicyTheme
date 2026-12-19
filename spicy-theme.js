@@ -1,5 +1,5 @@
 /*!
- * SpicyDynamic v1.1.2
+ * SpicyTheme v1.2.0
  * Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify
  * Rework of JulienMaille/spicetify-dynamic-theme styled after Spikerko/spicy-lyrics
  * Bundled offline with @kawarp/core — MIT License
@@ -140,7 +140,7 @@
   }
 
   // src/settings.js
-  var SETTINGS_STORAGE_KEY = "spicy-dynamic:settings:v2", BG_MODES = Object.freeze(["dynamic", "static", "color", "off"]), FPS_CAPS = Object.freeze([15, 30, 60]), DEFAULT_SETTINGS = Object.freeze({
+  var SETTINGS_STORAGE_KEY = "spicy-theme:settings:v2", LEGACY_STORAGE_KEY = "spicy-dynamic:settings:v2", BG_MODES = Object.freeze(["dynamic", "static", "color", "off"]), FPS_CAPS = Object.freeze([15, 30, 60]), DEFAULT_SETTINGS = Object.freeze({
     bgMode: "dynamic",
     fpsCap: 30,
     blurPasses: 8,
@@ -184,7 +184,7 @@
   function loadSettings(storage = globalThis.localStorage) {
     try {
       if (!storage || typeof storage.getItem != "function") return { ...DEFAULT_SETTINGS };
-      let raw = storage.getItem(SETTINGS_STORAGE_KEY);
+      let raw = storage.getItem(SETTINGS_STORAGE_KEY) || storage.getItem(LEGACY_STORAGE_KEY);
       return raw ? sanitizeSettings(JSON.parse(raw)) : { ...DEFAULT_SETTINGS };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -1486,7 +1486,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         }), currentImageData ? (kawarp.loadFromImageData(currentImageData), appliedKawarpUrl = currentCoverUrl, hasLoadedRealCover = !0, kawarp.transitionDuration = TRANSITION_MS) : currentDataUrl && (kawarp.loadBase64(currentDataUrl).catch(() => {
         }), appliedKawarpUrl = currentCoverUrl, hasLoadedRealCover = !0, kawarp.transitionDuration = TRANSITION_MS), kawarp;
       } catch (err) {
-        return kawarpFailed = !0, suspend.set("error", !0), console.warn("[SpicyDynamic] WebGL Kawarp init failed, falling back to static blur:", err), rootEl && (document.documentElement.dataset.sdBgMode = "static"), emitStatus(), null;
+        return kawarpFailed = !0, suspend.set("error", !0), console.warn("[SpicyTheme] WebGL Kawarp init failed, falling back to static blur:", err), rootEl && (document.documentElement.dataset.sdBgMode = "static"), emitStatus(), null;
       }
     }
     function renderFrameNow(nowMs) {
@@ -1517,7 +1517,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         try {
           renderFrameNow(nowMs);
         } catch (err) {
-          console.warn("[SpicyDynamic] Kawarp render error:", err), stopLoop(), suspend.set("error", !0);
+          console.warn("[SpicyTheme] Kawarp render error:", err), stopLoop(), suspend.set("error", !0);
         }
       }
     }
@@ -1889,7 +1889,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     static: "Static Blur",
     color: "Color Wash",
     off: "Off"
-  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.1.2";
+  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.2.0";
   function formatStatusText(status) {
     if (!status) return "Initializing\u2026";
     if (status.bgMode === "off") return "Background Off";
@@ -1999,7 +1999,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       if (backdropEl) return backdropEl;
       backdropEl = document.createElement("div"), backdropEl.id = "sd-settings-backdrop", backdropEl.className = "sd-hidden", backdropEl.hidden = !0, backdropEl.setAttribute("aria-hidden", "true"), backdropEl.style.setProperty("display", "none", "important");
       let modal = document.createElement("div");
-      modal.id = "sd-settings-modal", modal.className = "sd-sp", modal.setAttribute("role", "dialog"), modal.setAttribute("aria-modal", "true"), modal.setAttribute("aria-label", "SpicyDynamic Settings");
+      modal.id = "sd-settings-modal", modal.className = "sd-sp", modal.setAttribute("role", "dialog"), modal.setAttribute("aria-modal", "true"), modal.setAttribute("aria-label", "SpicyTheme Settings");
       let sidebar = document.createElement("aside");
       sidebar.className = "sd-sp-sidebar";
       let brand = document.createElement("div");
@@ -2007,7 +2007,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       let brandRow = document.createElement("div");
       brandRow.className = "sd-sp-brand-row";
       let h2 = document.createElement("h2");
-      h2.className = "sd-sp-title", h2.textContent = "SpicyDynamic";
+      h2.className = "sd-sp-title", h2.textContent = "SpicyTheme";
       let ver = document.createElement("span");
       ver.className = "sd-sp-version", ver.textContent = VERSION_LABEL, brandRow.append(h2, ver), statusEl = document.createElement("span"), statusEl.className = "sd-status-pill", statusEl.textContent = formatStatusText(getStatus()), brand.append(brandRow, statusEl);
       let nav = document.createElement("nav");
@@ -2171,7 +2171,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       }
       if (!pill.querySelector("#sd-topbar-settings-btn")) {
         let btn = document.createElement("button");
-        btn.id = "sd-topbar-settings-btn", btn.type = "button", btn.className = "sd-topbar-btn", btn.setAttribute("aria-label", "SpicyDynamic Settings"), btn.title = "SpicyDynamic Settings (Ctrl+Shift+D)", btn.innerHTML = ICON_SLIDERS, btn.addEventListener("click", (e) => {
+        btn.id = "sd-topbar-settings-btn", btn.type = "button", btn.className = "sd-topbar-btn", btn.setAttribute("aria-label", "SpicyTheme Settings"), btn.title = "SpicyTheme Settings (Ctrl+Shift+D)", btn.innerHTML = ICON_SLIDERS, btn.addEventListener("click", (e) => {
           e.stopPropagation(), toggle();
         }), pill.appendChild(btn);
       }
@@ -2187,7 +2187,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     function registerSpicetifyMenu() {
       try {
         let Menu = globalThis.Spicetify?.Menu;
-        typeof Menu?.Item == "function" && new Menu.Item("SpicyDynamic Settings", !1, open).register();
+        typeof Menu?.Item == "function" && new Menu.Item("SpicyTheme Settings", !1, open).register();
       } catch {
       }
     }
@@ -2226,7 +2226,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }
 
   // src/index.js
-  var VERSION = "1.1.2", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [60, 180, 450, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 1500;
+  var VERSION = "1.2.0", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [60, 180, 450, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 1500;
   function waitForSpotify(cb) {
     if (globalThis.Spicetify?.Player && globalThis.Spicetify?.Platform && globalThis.document?.body) {
       cb();
@@ -2388,7 +2388,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     }
     setInterval(() => {
       document.hidden || syncPlaybackState(null);
-    }, WATCHER_INTERVAL_MS), syncPlaybackState(null), globalThis.SpicyDynamic = {
+    }, WATCHER_INTERVAL_MS), syncPlaybackState(null), globalThis.SpicyTheme = {
       version: VERSION,
       openSettings: () => settingsUI.open(),
       closeSettings: () => settingsUI.close(),
@@ -2401,9 +2401,9 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         appliedCoverUrl
       }),
       resync: () => syncPlaybackState(null)
-    };
+    }, globalThis.SpicyDynamic = globalThis.SpicyTheme;
     try {
-      typeof globalThis.Spicetify.showNotification == "function" && globalThis.Spicetify.showNotification(`SpicyDynamic v${VERSION} active`);
+      typeof globalThis.Spicetify.showNotification == "function" && globalThis.Spicetify.showNotification(`SpicyTheme v${VERSION} active`);
     } catch {
     }
   }

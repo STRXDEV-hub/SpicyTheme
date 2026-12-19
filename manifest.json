@@ -1,10 +1,10 @@
 {
-    "name": "SpicyDynamic",
+    "name": "SpicyTheme",
     "description": "Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify. Bundled offline WebGL warp, Music-Reactive motion, NPV Canvas glow, enhanced player bar, Zen mode, and in-Spotify settings.",
     "usercss": "user.css",
     "schemes": "color.ini",
     "include": [
-        "spicy-dynamic.js"
+        "spicy-theme.js"
     ],
     "authors": [
         {

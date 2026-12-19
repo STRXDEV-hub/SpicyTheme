@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 
 const banner = `/*!
- * SpicyDynamic v${pkg.version}
+ * SpicyTheme v${pkg.version}
  * Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify
  * Rework of JulienMaille/spicetify-dynamic-theme styled after Spikerko/spicy-lyrics
  * Bundled offline with @kawarp/core — MIT License
@@ -15,7 +15,7 @@ const banner = `/*!
 
 const result = await build({
     entryPoints: [resolve(root, "src/index.js")],
-    outfile: resolve(root, "spicy-dynamic.js"),
+    outfile: resolve(root, "spicy-theme.js"),
     bundle: true,
     format: "iife",
     platform: "browser",
@@ -33,4 +33,4 @@ const result = await build({
 });
 
 const outBytes = Object.values(result.metafile.outputs)[0]?.bytes ?? 0;
-console.log(`Built spicy-dynamic.js (${(outBytes / 1024).toFixed(1)} KB)`);
+console.log(`Built spicy-theme.js (${(outBytes / 1024).toFixed(1)} KB)`);

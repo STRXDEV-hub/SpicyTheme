@@ -185,7 +185,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         } catch (err) {
             kawarpFailed = true;
             suspend.set("error", true);
-            console.warn("[SpicyDynamic] WebGL Kawarp init failed, falling back to static blur:", err);
+            console.warn("[SpicyTheme] WebGL Kawarp init failed, falling back to static blur:", err);
             if (rootEl) document.documentElement.dataset.sdBgMode = "static";
             emitStatus();
             return null;
@@ -232,7 +232,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         try {
             renderFrameNow(nowMs);
         } catch (err) {
-            console.warn("[SpicyDynamic] Kawarp render error:", err);
+            console.warn("[SpicyTheme] Kawarp render error:", err);
             stopLoop();
             suspend.set("error", true);
         }

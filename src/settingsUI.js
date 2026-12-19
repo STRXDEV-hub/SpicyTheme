@@ -25,7 +25,7 @@ const ICON_TAB_MOTION = `<svg width="16" height="16" viewBox="0 0 16 16" fill="n
 
 const ICON_TAB_UI = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>`;
 
-const VERSION_LABEL = typeof __SD_VERSION__ !== "undefined" ? `v${__SD_VERSION__}` : "v1.1.0";
+const VERSION_LABEL = typeof __SD_VERSION__ !== "undefined" ? `v${__SD_VERSION__}` : "v1.2.0";
 
 function formatStatusText(status) {
     if (!status) return "Initializing…";
@@ -228,7 +228,7 @@ export function createSettingsUI({ store, getStatus }) {
         modal.className = "sd-sp";
         modal.setAttribute("role", "dialog");
         modal.setAttribute("aria-modal", "true");
-        modal.setAttribute("aria-label", "SpicyDynamic Settings");
+        modal.setAttribute("aria-label", "SpicyTheme Settings");
 
         // ── Left Sidebar ──
         const sidebar = document.createElement("aside");
@@ -240,7 +240,7 @@ export function createSettingsUI({ store, getStatus }) {
         brandRow.className = "sd-sp-brand-row";
         const h2 = document.createElement("h2");
         h2.className = "sd-sp-title";
-        h2.textContent = "SpicyDynamic";
+        h2.textContent = "SpicyTheme";
         const ver = document.createElement("span");
         ver.className = "sd-sp-version";
         ver.textContent = VERSION_LABEL;
@@ -520,8 +520,8 @@ export function createSettingsUI({ store, getStatus }) {
             btn.id = "sd-topbar-settings-btn";
             btn.type = "button";
             btn.className = "sd-topbar-btn";
-            btn.setAttribute("aria-label", "SpicyDynamic Settings");
-            btn.title = "SpicyDynamic Settings (Ctrl+Shift+D)";
+            btn.setAttribute("aria-label", "SpicyTheme Settings");
+            btn.title = "SpicyTheme Settings (Ctrl+Shift+D)";
             btn.innerHTML = ICON_SLIDERS;
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();
@@ -548,7 +548,7 @@ export function createSettingsUI({ store, getStatus }) {
         try {
             const Menu = globalThis.Spicetify?.Menu;
             if (typeof Menu?.Item === "function") {
-                const item = new Menu.Item("SpicyDynamic Settings", false, open);
+                const item = new Menu.Item("SpicyTheme Settings", false, open);
                 item.register();
             }
         } catch {
