@@ -43,6 +43,8 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
 
     let currentCoverUrl = null;
     let currentDataUrl = null;
+    let currentImageData = null;
+    let appliedKawarpUrl = null;
     let currentAccentHex = "#1db954";
     let currentTrackMotion = null;
     let activeStaticSlide = null;
@@ -165,8 +167,12 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
                 scale: 1
             });
             // Feed the current image if it decoded before WebGL initialized.
-            if (currentDataUrl) {
+            if (currentImageData) {
+                kawarp.loadFromImageData(currentImageData);
+                appliedKawarpUrl = currentCoverUrl;
+            } else if (currentDataUrl) {
                 kawarp.loadBase64(currentDataUrl).catch(() => {});
+                appliedKawarpUrl = currentCoverUrl;
             } else {
                 kawarp.loadGradient(["#0c0c12", "#1c1f2e", "#10121a"], 135);
             }
@@ -294,19 +300,36 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         }
     }
 
-    function applyCoverData(dataUrl) {
+    function applyCoverEntry({ dataUrl, imageData }, sourceUrl = currentCoverUrl) {
         currentDataUrl = dataUrl;
+        currentImageData = imageData || null;
         const s = getSettings();
         if (kawarp) {
-            try {
-                kawarp.loadBase64(dataUrl).then(() => {
-                    if (suspend.isSuspended() && s.bgMode === "dynamic") {
-                        // Keep latest cover ready when paused.
-                        kawarp.renderFrame(s.musicReactive ? motionClock.time : undefined);
+            if (sourceUrl && sourceUrl === appliedKawarpUrl) {
+                // Already uploaded to WebGL; avoid restarting a redundant crossfade.
+            } else {
+                try {
+                    const targetTint = computeTintIntensity(currentAccentHex);
+                    if (kawarp.tintIntensity !== targetTint) {
+                        kawarp.tintIntensity = targetTint;
                     }
-                }).catch(() => {});
-            } catch {
-                /* ignore */
+                    if (imageData && typeof kawarp.loadFromImageData === "function") {
+                        kawarp.loadFromImageData(imageData);
+                        appliedKawarpUrl = sourceUrl;
+                        if (suspend.isSuspended() && s.bgMode === "dynamic") {
+                            kawarp.renderFrame(s.musicReactive ? motionClock.time : undefined);
+                        }
+                    } else if (dataUrl) {
+                        appliedKawarpUrl = sourceUrl;
+                        kawarp.loadBase64(dataUrl).then(() => {
+                            if (suspend.isSuspended() && s.bgMode === "dynamic") {
+                                kawarp.renderFrame(s.musicReactive ? motionClock.time : undefined);
+                            }
+                        }).catch(() => {});
+                    }
+                } catch {
+                    /* ignore */
+                }
             }
         } else if (s.bgMode === "dynamic" && !suspend.isSuspended()) {
             ensureKawarp();
@@ -328,7 +351,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
 
         const cached = coverCache.get(httpUrl);
         if (cached) {
-            applyCoverData(cached.dataUrl);
+            applyCoverEntry(cached, httpUrl);
             if (needsFallbackColor && cached.fallbackHex && onFallbackColor) {
                 onFallbackColor(cached.fallbackHex, httpUrl);
             }
@@ -351,22 +374,24 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
                 cx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
 
                 const dataUrl = decodeCanvas.toDataURL("image/jpeg", 0.84);
+                let imageData = null;
                 let fallbackHex = null;
                 try {
-                    const imageData = cx.getImageData(0, 0, size, size);
+                    imageData = cx.getImageData(0, 0, size, size);
                     fallbackHex = extractDominantColorFromCanvas(imageData);
                 } catch {
                     /* ignore */
                 }
 
+                const entry = { dataUrl, imageData, fallbackHex };
                 if (coverCache.size >= COVER_CACHE_MAX) {
                     const oldest = coverCache.keys().next().value;
                     if (oldest !== undefined) coverCache.delete(oldest);
                 }
-                coverCache.set(httpUrl, { dataUrl, fallbackHex });
+                coverCache.set(httpUrl, entry);
 
                 if (pendingDecodeUrl !== httpUrl) return;
-                applyCoverData(dataUrl);
+                applyCoverEntry(entry, httpUrl);
                 if (needsFallbackColor && fallbackHex && onFallbackColor) {
                     onFallbackColor(fallbackHex, httpUrl);
                 }

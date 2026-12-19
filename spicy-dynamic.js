@@ -1,5 +1,5 @@
 /*!
- * SpicyDynamic v1.1.0
+ * SpicyDynamic v1.1.1
  * Spicy Lyrics-inspired dynamic Kawarp blur theme & extension for Spicetify
  * Rework of JulienMaille/spicetify-dynamic-theme styled after Spikerko/spicy-lyrics
  * Bundled offline with @kawarp/core — MIT License
@@ -1415,7 +1415,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   // src/background.js
   var COVER_CACHE_MAX = 24, MAX_BACKING_PIXELS = 55e4, MIN_BACKING_W = 320, MIN_BACKING_H = 180, TRANSITION_MS = 900;
   function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
-    let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, currentCoverUrl = null, currentDataUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
+    let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, currentCoverUrl = null, currentDataUrl = null, currentImageData = null, appliedKawarpUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
       syncLoop(), emitStatus();
     });
     function getDecodeContext() {
@@ -1462,8 +1462,8 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
           tintColor: [0, 0, 0],
           tintIntensity: computeTintIntensity(currentAccentHex),
           scale: 1
-        }), currentDataUrl ? kawarp.loadBase64(currentDataUrl).catch(() => {
-        }) : kawarp.loadGradient(["#0c0c12", "#1c1f2e", "#10121a"], 135), kawarp;
+        }), currentImageData ? (kawarp.loadFromImageData(currentImageData), appliedKawarpUrl = currentCoverUrl) : currentDataUrl ? (kawarp.loadBase64(currentDataUrl).catch(() => {
+        }), appliedKawarpUrl = currentCoverUrl) : kawarp.loadGradient(["#0c0c12", "#1c1f2e", "#10121a"], 135), kawarp;
       } catch (err) {
         return kawarpFailed = !0, suspend.set("error", !0), console.warn("[SpicyDynamic] WebGL Kawarp init failed, falling back to static blur:", err), rootEl && (document.documentElement.dataset.sdBgMode = "static"), emitStatus(), null;
       }
@@ -1534,18 +1534,20 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         else break;
       }
     }
-    function applyCoverData(dataUrl) {
-      currentDataUrl = dataUrl;
+    function applyCoverEntry({ dataUrl, imageData }, sourceUrl = currentCoverUrl) {
+      currentDataUrl = dataUrl, currentImageData = imageData || null;
       let s = getSettings();
-      if (kawarp)
-        try {
-          kawarp.loadBase64(dataUrl).then(() => {
-            suspend.isSuspended() && s.bgMode === "dynamic" && kawarp.renderFrame(s.musicReactive ? motionClock.time : void 0);
-          }).catch(() => {
-          });
-        } catch {
-        }
-      else s.bgMode === "dynamic" && !suspend.isSuspended() && ensureKawarp();
+      if (kawarp) {
+        if (!(sourceUrl && sourceUrl === appliedKawarpUrl))
+          try {
+            let targetTint = computeTintIntensity(currentAccentHex);
+            kawarp.tintIntensity !== targetTint && (kawarp.tintIntensity = targetTint), imageData && typeof kawarp.loadFromImageData == "function" ? (kawarp.loadFromImageData(imageData), appliedKawarpUrl = sourceUrl, suspend.isSuspended() && s.bgMode === "dynamic" && kawarp.renderFrame(s.musicReactive ? motionClock.time : void 0)) : dataUrl && (appliedKawarpUrl = sourceUrl, kawarp.loadBase64(dataUrl).then(() => {
+              suspend.isSuspended() && s.bgMode === "dynamic" && kawarp.renderFrame(s.musicReactive ? motionClock.time : void 0);
+            }).catch(() => {
+            }));
+          } catch {
+          }
+      } else s.bgMode === "dynamic" && !suspend.isSuspended() && ensureKawarp();
       s.bgMode === "static" ? crossfadeStaticSlide(dataUrl) : activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${dataUrl}")`);
     }
     function setCoverUrl(httpUrl, { needsFallbackColor = !1 } = {}) {
@@ -1553,7 +1555,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       currentCoverUrl = httpUrl, pendingDecodeUrl = httpUrl;
       let cached = coverCache.get(httpUrl);
       if (cached) {
-        applyCoverData(cached.dataUrl), needsFallbackColor && cached.fallbackHex && onFallbackColor && onFallbackColor(cached.fallbackHex, httpUrl);
+        applyCoverEntry(cached, httpUrl), needsFallbackColor && cached.fallbackHex && onFallbackColor && onFallbackColor(cached.fallbackHex, httpUrl);
         return;
       }
       let img = new Image();
@@ -1563,18 +1565,18 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
           if (!cx || !decodeCanvas) return;
           let size = 128, iw = img.naturalWidth || size, ih = img.naturalHeight || size, scale = Math.max(size / iw, size / ih), dw = iw * scale, dh = ih * scale;
           cx.clearRect(0, 0, size, size), cx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
-          let dataUrl = decodeCanvas.toDataURL("image/jpeg", 0.84), fallbackHex = null;
+          let dataUrl = decodeCanvas.toDataURL("image/jpeg", 0.84), imageData = null, fallbackHex = null;
           try {
-            let imageData = cx.getImageData(0, 0, size, size);
-            fallbackHex = extractDominantColorFromCanvas(imageData);
+            imageData = cx.getImageData(0, 0, size, size), fallbackHex = extractDominantColorFromCanvas(imageData);
           } catch {
           }
+          let entry = { dataUrl, imageData, fallbackHex };
           if (coverCache.size >= COVER_CACHE_MAX) {
             let oldest = coverCache.keys().next().value;
             oldest !== void 0 && coverCache.delete(oldest);
           }
-          if (coverCache.set(httpUrl, { dataUrl, fallbackHex }), pendingDecodeUrl !== httpUrl) return;
-          applyCoverData(dataUrl), needsFallbackColor && fallbackHex && onFallbackColor && onFallbackColor(fallbackHex, httpUrl);
+          if (coverCache.set(httpUrl, entry), pendingDecodeUrl !== httpUrl) return;
+          applyCoverEntry(entry, httpUrl), needsFallbackColor && fallbackHex && onFallbackColor && onFallbackColor(fallbackHex, httpUrl);
         } catch {
         }
       }, img.onerror = () => {
@@ -1656,29 +1658,77 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     '[data-testid="now-playing-widget-v2-byline"]',
     '[data-testid="now-playing-widget"]',
     ".main-trackInfo-container:not(#upcomingSongDiv)"
+  ], IMAGE_LABEL_PRIORITY = ["xlarge", "large", "standard", "default", "small"], DOM_COVER_SELECTORS = [
+    '[data-testid="now-playing-widget"] img',
+    '[data-testid="CoverSlotCollapsed__container"] img',
+    ".main-nowPlayingWidget-coverArt img"
   ], albumInfoCache = /* @__PURE__ */ new Map(), MAX_ALBUM_CACHE = 80;
-  function getPlaybackState() {
+  function getPlaybackState(overrideState = null) {
+    if (overrideState && typeof overrideState == "object")
+      return overrideState;
     try {
       let sp = globalThis.Spicetify;
-      return sp?.Player?.data ?? sp?.Platform?.PlayerAPI?._state ?? null;
+      return sp?.Player?.data ?? sp?.Platform?.PlayerAPI?._state ?? sp?.Player?.origin?._state ?? null;
     } catch {
       return null;
     }
   }
-  function getPlaybackItem() {
-    let state = getPlaybackState();
+  function getPlaybackItem(overrideState = null) {
+    let state = getPlaybackState(overrideState);
     return state?.item ?? state?.track ?? null;
   }
   function toHttpCover(url) {
-    return !url || typeof url != "string" ? "" : /^spotify:image:/i.test(url) ? url.replace(/^spotify:image:/i, "https://i.scdn.co/image/") : url;
+    if (!url || typeof url != "string") return "";
+    let out = url.trim();
+    return /^spotify:image:/i.test(out) && (out = out.replace(/^spotify:image:/i, "https://i.scdn.co/image/")), out.includes("/Your-DJ-Cover-Art-300.png") && (out = out.replace("/Your-DJ-Cover-Art-300.png", "/Your-DJ-Cover-Art-1280.png")), out;
   }
-  function getCoverInfo() {
-    let item = getPlaybackItem(), meta = item?.metadata ?? {}, candidates = [meta.image_xlarge_url, meta.image_large_url, meta.image_url].filter(Boolean);
+  function pickBestImageEntry(imageList) {
+    if (!Array.isArray(imageList) || imageList.length === 0) return "";
+    let valid = imageList.filter((entry) => entry && typeof (entry.url || entry.uri) == "string" && (entry.url || entry.uri).trim().length > 0);
+    if (valid.length === 0) return "";
+    for (let label of IMAGE_LABEL_PRIORITY) {
+      let match = valid.find((entry) => String(entry.label || "").toLowerCase() === label);
+      if (match) return match.url || match.uri;
+    }
+    let largest = null, largestWidth = -1;
+    for (let entry of valid) {
+      let w = Number(entry.width) || 0;
+      w > largestWidth && (largestWidth = w, largest = entry);
+    }
+    return largest ? largest.url || largest.uri : valid[0].url || valid[0].uri;
+  }
+  function extractCoverUrlFromItem(item) {
+    if (!item || typeof item != "object") return "";
+    let lists = [item.images, item.album?.images, item.show?.images];
+    for (let list of lists) {
+      let picked = pickBestImageEntry(list);
+      if (picked) return toHttpCover(picked);
+    }
+    let meta = item.metadata ?? {}, metaCandidates = [meta.image_xlarge_url, meta.image_large_url, meta.image_url];
+    for (let candidate of metaCandidates)
+      if (typeof candidate == "string" && candidate.trim().length > 0)
+        return toHttpCover(candidate);
+    return "";
+  }
+  function readDomNowPlayingCover(doc = globalThis.document) {
+    if (!doc || typeof doc.querySelector != "function") return "";
+    try {
+      for (let sel of DOM_COVER_SELECTORS) {
+        let img = doc.querySelector(sel), src = img?.currentSrc || img?.src || "";
+        if (typeof src == "string" && /^https?:/i.test(src.trim()))
+          return toHttpCover(src);
+      }
+    } catch {
+    }
+    return "";
+  }
+  function getCoverInfo(overrideState = null) {
+    let item = getPlaybackItem(overrideState), meta = item?.metadata ?? {}, albumUri = item?.album?.uri ?? meta.album_uri ?? "", albumTitle = item?.album?.name ?? meta.album_title ?? "";
     return {
-      uri: item?.uri ?? meta.album_uri ?? "",
-      albumUri: meta.album_uri ?? "",
-      albumTitle: meta.album_title ?? "",
-      coverUrl: toHttpCover(candidates[0] || ""),
+      uri: item?.uri ?? albumUri ?? "",
+      albumUri,
+      albumTitle,
+      coverUrl: extractCoverUrlFromItem(item),
       isLocal: !!item?.isLocal || String(item?.uri || "").startsWith("spotify:local"),
       isAd: item?.provider === "ad" || String(item?.uri || "").startsWith("spotify:ad"),
       isEpisode: item?.type === "episode",
@@ -1770,8 +1820,8 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         root.removeAttribute("data-sd-track-swap"), pulseTimer = null;
       }, 650));
     }
-    function updateForTrack(coverInfo) {
-      if (activeTrackUri = coverInfo.uri, triggerTrackSwapPulse(), !getSettings().showYearLine) {
+    function updateForTrack(coverInfo, { pulse = !0 } = {}) {
+      if (activeTrackUri = coverInfo.uri, pulse && triggerTrackSwapPulse(), !getSettings().showYearLine) {
         removeYearLine();
         return;
       }
@@ -1794,7 +1844,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       });
     }
     function syncVisibility() {
-      getSettings().showYearLine ? activeTrackUri && updateForTrack(getCoverInfo()) : removeYearLine();
+      getSettings().showYearLine ? activeTrackUri && updateForTrack(getCoverInfo(), { pulse: !1 }) : removeYearLine();
     }
     return {
       updateForTrack,
@@ -1811,7 +1861,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     static: "Static Blur",
     color: "Color Wash",
     off: "Off"
-  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.1.0";
+  }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.1.1";
   function formatStatusText(status) {
     if (!status) return "Initializing\u2026";
     if (status.bgMode === "off") return "Background Off";
@@ -2148,7 +2198,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }
 
   // src/index.js
-  var VERSION = "1.1.0", COLOR_CACHE_MAX = 200;
+  var VERSION = "1.1.1", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [70, 180, 400, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 400;
   function waitForSpotify(cb) {
     if (globalThis.Spicetify?.Player && globalThis.Spicetify?.Platform && globalThis.document?.body) {
       cb();
@@ -2157,12 +2207,12 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     setTimeout(() => waitForSpotify(cb), 120);
   }
   function boot() {
-    let store = createSettingsStore(), writer = createThemeVarWriter(document.documentElement), colorCache = /* @__PURE__ */ new Map(), appliedHex = null, activeTrackUri = "", spicyLyricsVisible = !1, settingsUI = null;
+    let store = createSettingsStore(), writer = createThemeVarWriter(document.documentElement), colorCache = /* @__PURE__ */ new Map(), appliedHex = null, activeTrackUri = "", activeAlbumUri = "", appliedCoverUrl = "", appliedYearLineKey = "", accentResolvedForUri = "", motionLoadedForUri = "", previousTrackCoverUrl = "", previousTrackAlbumUri = "", trackChangedAt = 0, probeTimers = [], spicyLyricsVisible = !1, settingsUI = null;
     applySettingsToDom(store.get(), document.documentElement), document.documentElement.style.setProperty("--warning_message", " ");
     let background = createBackgroundEngine({
       getSettings: () => store.get(),
       onFallbackColor: (hex, coverUrl) => {
-        isValidHex(hex) && getCoverInfo().coverUrl === coverUrl && applyAccentColor(hex, activeTrackUri);
+        isValidHex(hex) && coverUrl === appliedCoverUrl && accentResolvedForUri !== activeTrackUri && (accentResolvedForUri = activeTrackUri, applyAccentColor(hex, activeTrackUri));
       },
       onStatusChange: (status) => {
         settingsUI?.updateStatus(status);
@@ -2174,6 +2224,19 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       store,
       getStatus: () => background.getStatus()
     });
+    function clearProbeTimers() {
+      for (let id of probeTimers) clearTimeout(id);
+      probeTimers = [];
+    }
+    function scheduleHydrationProbes() {
+      clearProbeTimers();
+      for (let delay of PROBE_DELAYS_MS) {
+        let id = setTimeout(() => {
+          probeTimers = probeTimers.filter((t) => t !== id), syncPlaybackState(null);
+        }, delay);
+        probeTimers.push(id);
+      }
+    }
     function cacheColor(uri, hex) {
       if (!(!uri || !isValidHex(hex))) {
         if (colorCache.size >= COLOR_CACHE_MAX) {
@@ -2249,19 +2312,33 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       let data = await getAudioAnalysis(uri);
       uri === activeTrackUri && background.setTrackMotion(data ? new TrackMotion(data) : null);
     }
-    function handleSongChange(retries = 0) {
-      let info = getCoverInfo();
-      if (!info.uri && !info.coverUrl && retries < 6) {
-        setTimeout(() => handleSongChange(retries + 1), 220);
-        return;
+    function syncPlaybackState(overrideState = null) {
+      let info = getCoverInfo(overrideState);
+      if (!info.uri && !info.coverUrl) return;
+      let now = Date.now(), trackChanged = !!(info.uri && info.uri !== activeTrackUri);
+      trackChanged ? (previousTrackCoverUrl = appliedCoverUrl, previousTrackAlbumUri = activeAlbumUri, trackChangedAt = now, activeTrackUri = info.uri, activeAlbumUri = info.albumUri, accentResolvedForUri = "", motionLoadedForUri = "", scheduleHydrationProbes()) : info.albumUri && (activeAlbumUri = info.albumUri);
+      let elapsedSinceChange = trackChangedAt > 0 ? now - trackChangedAt : 1 / 0;
+      previousTrackCoverUrl && elapsedSinceChange > STALE_COVER_GUARD_MS && (previousTrackCoverUrl = "", previousTrackAlbumUri = "");
+      let coverUrl = info.coverUrl, isDifferentAlbum = !info.albumUri || !previousTrackAlbumUri || info.albumUri !== previousTrackAlbumUri, isStalePrevCover = !!(previousTrackCoverUrl && coverUrl === previousTrackCoverUrl && isDifferentAlbum);
+      if (isStalePrevCover && elapsedSinceChange >= DOM_FALLBACK_AFTER_MS) {
+        let domCover = readDomNowPlayingCover();
+        domCover && domCover !== previousTrackCoverUrl && (coverUrl = domCover, isStalePrevCover = !1);
       }
-      if (activeTrackUri = info.uri, enhancements.updateForTrack(info), info.coverUrl) {
+      if (coverUrl && !isStalePrevCover && coverUrl !== appliedCoverUrl) {
+        appliedCoverUrl = coverUrl, previousTrackCoverUrl = "", previousTrackAlbumUri = "";
         let hasCachedColor = !!(info.uri && colorCache.has(info.uri));
-        background.setCoverUrl(info.coverUrl, { needsFallbackColor: !hasCachedColor });
+        background.setCoverUrl(coverUrl, { needsFallbackColor: !hasCachedColor });
+      } else previousTrackCoverUrl && coverUrl && coverUrl !== previousTrackCoverUrl && (previousTrackCoverUrl = "", previousTrackAlbumUri = "");
+      let yearLineKey = `${info.uri}::${info.albumUri}::${info.albumTitle}::${info.isAd}::${info.isEpisode}`;
+      if (yearLineKey !== appliedYearLineKey && (appliedYearLineKey = yearLineKey, enhancements.updateForTrack(info, { pulse: trackChanged })), info.uri && accentResolvedForUri !== info.uri) {
+        let reqUri = info.uri;
+        resolveTrackAccent({ ...info, coverUrl: isStalePrevCover ? "" : coverUrl }).then((ok) => {
+          ok && reqUri === activeTrackUri && (accentResolvedForUri = reqUri);
+        }).catch(() => {
+        });
       }
-      resolveTrackAccent(info).catch(() => {
-      }), loadMotionForTrack(info.uri).catch(() => {
-      });
+      info.uri && motionLoadedForUri !== info.uri && (motionLoadedForUri = info.uri, loadMotionForTrack(info.uri).catch(() => {
+      }));
     }
     function syncSpicyLyricsSuspend() {
       let shouldPause = store.get().autoPauseSpicyLyrics && spicyLyricsVisible;
@@ -2271,19 +2348,31 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       applySettingsToDom(next, document.documentElement), background.applySettings(next), enhancements.syncVisibility(), settingsUI.syncControls(next), syncSpicyLyricsSuspend(), next.musicReactive && activeTrackUri ? loadMotionForTrack(activeTrackUri).catch(() => {
       }) : next.musicReactive || background.setTrackMotion(null);
     }), background.init(), applyAccentColor(DEFAULT_ACCENT, ""), settingsUI.init(), document.addEventListener("visibilitychange", () => {
-      background.setSuspended("hidden", !!document.hidden);
+      background.setSuspended("hidden", !!document.hidden), document.hidden || syncPlaybackState(null);
     }), background.setSuspended("hidden", !!document.hidden), setupSpicyLyricsObserver((active) => {
       spicyLyricsVisible = active, syncSpicyLyricsSuspend();
-    }), setupHiddenCanvasPauser(), globalThis.Spicetify.Player.addEventListener("songchange", () => handleSongChange(0)), globalThis.Spicetify.Player.addEventListener("onplaypause", () => {
-      settingsUI.updateStatus(background.getStatus());
-    }), handleSongChange(0), globalThis.SpicyDynamic = {
+    }), setupHiddenCanvasPauser(), globalThis.Spicetify.Player.addEventListener("songchange", (e) => syncPlaybackState(e?.data)), globalThis.Spicetify.Player.addEventListener("onplaypause", () => {
+      settingsUI.updateStatus(background.getStatus()), syncPlaybackState(null);
+    });
+    try {
+      (globalThis.Spicetify?.Platform?.PlayerAPI ?? globalThis.Spicetify?.Player?.origin)?._events?.addListener?.("update", (e) => syncPlaybackState(e?.data));
+    } catch {
+    }
+    setInterval(() => {
+      document.hidden || syncPlaybackState(null);
+    }, WATCHER_INTERVAL_MS), syncPlaybackState(null), globalThis.SpicyDynamic = {
       version: VERSION,
       openSettings: () => settingsUI.open(),
       closeSettings: () => settingsUI.close(),
       getSettings: () => store.get(),
       setSettings: (patch) => store.update(patch),
       resetSettings: () => store.reset(),
-      getStatus: () => background.getStatus()
+      getStatus: () => ({
+        ...background.getStatus(),
+        activeTrackUri,
+        appliedCoverUrl
+      }),
+      resync: () => syncPlaybackState(null)
     };
     try {
       typeof globalThis.Spicetify.showNotification == "function" && globalThis.Spicetify.showNotification(`SpicyDynamic v${VERSION} active`);

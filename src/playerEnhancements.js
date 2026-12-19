@@ -1,6 +1,6 @@
 /**
- * Spotify 1.3.x resilient playback metadata resolver, album/year line enhancer,
- * and track-swap animation pulse.
+ * Spotify 1.3.x resilient playback metadata & cover resolver, DOM cover fallback,
+ * album/year line enhancer, and track-swap animation pulse.
  */
 
 const YEAR_LINE_HOSTS = [
@@ -9,40 +9,117 @@ const YEAR_LINE_HOSTS = [
     ".main-trackInfo-container:not(#upcomingSongDiv)"
 ];
 
+const IMAGE_LABEL_PRIORITY = ["xlarge", "large", "standard", "default", "small"];
+const DOM_COVER_SELECTORS = [
+    '[data-testid="now-playing-widget"] img',
+    '[data-testid="CoverSlotCollapsed__container"] img',
+    ".main-nowPlayingWidget-coverArt img"
+];
+
 const albumInfoCache = new Map();
 const MAX_ALBUM_CACHE = 80;
 
-export function getPlaybackState() {
+export function getPlaybackState(overrideState = null) {
+    if (overrideState && typeof overrideState === "object") {
+        return overrideState;
+    }
     try {
         const sp = globalThis.Spicetify;
-        return sp?.Player?.data ?? sp?.Platform?.PlayerAPI?._state ?? null;
+        return sp?.Player?.data ?? sp?.Platform?.PlayerAPI?._state ?? sp?.Player?.origin?._state ?? null;
     } catch {
         return null;
     }
 }
 
-export function getPlaybackItem() {
-    const state = getPlaybackState();
+export function getPlaybackItem(overrideState = null) {
+    const state = getPlaybackState(overrideState);
     return state?.item ?? state?.track ?? null;
 }
 
 export function toHttpCover(url) {
     if (!url || typeof url !== "string") return "";
-    if (/^spotify:image:/i.test(url)) {
-        return url.replace(/^spotify:image:/i, "https://i.scdn.co/image/");
+    let out = url.trim();
+    if (/^spotify:image:/i.test(out)) {
+        out = out.replace(/^spotify:image:/i, "https://i.scdn.co/image/");
     }
-    return url;
+    if (out.includes("/Your-DJ-Cover-Art-300.png")) {
+        out = out.replace("/Your-DJ-Cover-Art-300.png", "/Your-DJ-Cover-Art-1280.png");
+    }
+    return out;
 }
 
-export function getCoverInfo() {
-    const item = getPlaybackItem();
+function pickBestImageEntry(imageList) {
+    if (!Array.isArray(imageList) || imageList.length === 0) return "";
+    const valid = imageList.filter((entry) => entry && typeof (entry.url || entry.uri) === "string" && (entry.url || entry.uri).trim().length > 0);
+    if (valid.length === 0) return "";
+
+    for (const label of IMAGE_LABEL_PRIORITY) {
+        const match = valid.find((entry) => String(entry.label || "").toLowerCase() === label);
+        if (match) return match.url || match.uri;
+    }
+
+    let largest = null;
+    let largestWidth = -1;
+    for (const entry of valid) {
+        const w = Number(entry.width) || 0;
+        if (w > largestWidth) {
+            largestWidth = w;
+            largest = entry;
+        }
+    }
+    return largest ? largest.url || largest.uri : valid[0].url || valid[0].uri;
+}
+
+/**
+ * Resolves the highest-resolution cover URL from a Spotify playback item.
+ * Checks Spotify 1.3.x `item.images` / `item.album.images` / `item.show.images` first
+ * (hydrated immediately on track switch), then falls back to `item.metadata.image_*`.
+ */
+export function extractCoverUrlFromItem(item) {
+    if (!item || typeof item !== "object") return "";
+
+    const lists = [item.images, item.album?.images, item.show?.images];
+    for (const list of lists) {
+        const picked = pickBestImageEntry(list);
+        if (picked) return toHttpCover(picked);
+    }
+
+    const meta = item.metadata ?? {};
+    const metaCandidates = [meta.image_xlarge_url, meta.image_large_url, meta.image_url];
+    for (const candidate of metaCandidates) {
+        if (typeof candidate === "string" && candidate.trim().length > 0) {
+            return toHttpCover(candidate);
+        }
+    }
+    return "";
+}
+
+export function readDomNowPlayingCover(doc = globalThis.document) {
+    if (!doc || typeof doc.querySelector !== "function") return "";
+    try {
+        for (const sel of DOM_COVER_SELECTORS) {
+            const img = doc.querySelector(sel);
+            const src = img?.currentSrc || img?.src || "";
+            if (typeof src === "string" && /^https?:/i.test(src.trim())) {
+                return toHttpCover(src);
+            }
+        }
+    } catch {
+        /* ignore */
+    }
+    return "";
+}
+
+export function getCoverInfo(overrideState = null) {
+    const item = getPlaybackItem(overrideState);
     const meta = item?.metadata ?? {};
-    const candidates = [meta.image_xlarge_url, meta.image_large_url, meta.image_url].filter(Boolean);
+    const albumUri = item?.album?.uri ?? meta.album_uri ?? "";
+    const albumTitle = item?.album?.name ?? meta.album_title ?? "";
     return {
-        uri: item?.uri ?? meta.album_uri ?? "",
-        albumUri: meta.album_uri ?? "",
-        albumTitle: meta.album_title ?? "",
-        coverUrl: toHttpCover(candidates[0] || ""),
+        uri: item?.uri ?? albumUri ?? "",
+        albumUri,
+        albumTitle,
+        coverUrl: extractCoverUrlFromItem(item),
         isLocal: Boolean(item?.isLocal) || String(item?.uri || "").startsWith("spotify:local"),
         isAd: item?.provider === "ad" || String(item?.uri || "").startsWith("spotify:ad"),
         isEpisode: item?.type === "episode",
@@ -168,9 +245,9 @@ export function createPlayerEnhancements({ getSettings }) {
         }, 650);
     }
 
-    function updateForTrack(coverInfo) {
+    function updateForTrack(coverInfo, { pulse = true } = {}) {
         activeTrackUri = coverInfo.uri;
-        triggerTrackSwapPulse();
+        if (pulse) triggerTrackSwapPulse();
 
         if (!getSettings().showYearLine) {
             removeYearLine();
@@ -208,7 +285,7 @@ export function createPlayerEnhancements({ getSettings }) {
         if (!getSettings().showYearLine) {
             removeYearLine();
         } else if (activeTrackUri) {
-            updateForTrack(getCoverInfo());
+            updateForTrack(getCoverInfo(), { pulse: false });
         }
     }
 

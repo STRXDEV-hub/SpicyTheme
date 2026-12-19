@@ -1,6 +1,9 @@
 /**
  * SpicyDynamic entry point — wires settings, color extraction, Kawarp backdrop,
  * Music-Reactive audio analysis, compatibility guards, player enhancements, and UI.
+ *
+ * Includes reactive track/cover hydration guard so Spotify 1.3.x delayed metadata
+ * updates never leave the background one track behind.
  */
 
 import {
@@ -16,11 +19,15 @@ import { TrackMotion } from "./motion.js";
 import { getAudioAnalysis } from "./audioAnalysis.js";
 import { setupHiddenCanvasPauser, setupSpicyLyricsObserver } from "./compat.js";
 import { createBackgroundEngine } from "./background.js";
-import { createPlayerEnhancements, getCoverInfo } from "./playerEnhancements.js";
+import { createPlayerEnhancements, getCoverInfo, readDomNowPlayingCover } from "./playerEnhancements.js";
 import { createSettingsUI } from "./settingsUI.js";
 
-const VERSION = typeof __SD_VERSION__ !== "undefined" ? __SD_VERSION__ : "1.0.0";
+const VERSION = typeof __SD_VERSION__ !== "undefined" ? __SD_VERSION__ : "1.1.1";
 const COLOR_CACHE_MAX = 200;
+const PROBE_DELAYS_MS = [70, 180, 400, 900];
+const STALE_COVER_GUARD_MS = 650;
+const DOM_FALLBACK_AFTER_MS = 180;
+const WATCHER_INTERVAL_MS = 400;
 
 function waitForSpotify(cb) {
     if (
@@ -41,6 +48,17 @@ function boot() {
 
     let appliedHex = null;
     let activeTrackUri = "";
+    let activeAlbumUri = "";
+    let appliedCoverUrl = "";
+    let appliedYearLineKey = "";
+    let accentResolvedForUri = "";
+    let motionLoadedForUri = "";
+
+    let previousTrackCoverUrl = "";
+    let previousTrackAlbumUri = "";
+    let trackChangedAt = 0;
+    let probeTimers = [];
+
     let spicyLyricsVisible = false;
     let settingsUI = null;
 
@@ -50,8 +68,8 @@ function boot() {
     const background = createBackgroundEngine({
         getSettings: () => store.get(),
         onFallbackColor: (hex, coverUrl) => {
-            // Only apply fallback color if this cover is still active and extractor didn't win.
-            if (isValidHex(hex) && getCoverInfo().coverUrl === coverUrl) {
+            if (isValidHex(hex) && coverUrl === appliedCoverUrl && accentResolvedForUri !== activeTrackUri) {
+                accentResolvedForUri = activeTrackUri;
                 applyAccentColor(hex, activeTrackUri);
             }
         },
@@ -68,6 +86,22 @@ function boot() {
         store,
         getStatus: () => background.getStatus()
     });
+
+    function clearProbeTimers() {
+        for (const id of probeTimers) clearTimeout(id);
+        probeTimers = [];
+    }
+
+    function scheduleHydrationProbes() {
+        clearProbeTimers();
+        for (const delay of PROBE_DELAYS_MS) {
+            const id = setTimeout(() => {
+                probeTimers = probeTimers.filter((t) => t !== id);
+                syncPlaybackState(null);
+            }, delay);
+            probeTimers.push(id);
+        }
+    }
 
     function cacheColor(uri, hex) {
         if (!uri || !isValidHex(hex)) return;
@@ -176,23 +210,80 @@ function boot() {
         background.setTrackMotion(data ? new TrackMotion(data) : null);
     }
 
-    function handleSongChange(retries = 0) {
-        const info = getCoverInfo();
-        if (!info.uri && !info.coverUrl && retries < 6) {
-            setTimeout(() => handleSongChange(retries + 1), 220);
-            return;
+    function syncPlaybackState(overrideState = null) {
+        const info = getCoverInfo(overrideState);
+        if (!info.uri && !info.coverUrl) return;
+
+        const now = Date.now();
+        const trackChanged = Boolean(info.uri && info.uri !== activeTrackUri);
+
+        if (trackChanged) {
+            previousTrackCoverUrl = appliedCoverUrl;
+            previousTrackAlbumUri = activeAlbumUri;
+            trackChangedAt = now;
+            activeTrackUri = info.uri;
+            activeAlbumUri = info.albumUri;
+            accentResolvedForUri = "";
+            motionLoadedForUri = "";
+            scheduleHydrationProbes();
+        } else if (info.albumUri) {
+            activeAlbumUri = info.albumUri;
         }
 
-        activeTrackUri = info.uri;
-        enhancements.updateForTrack(info);
+        const elapsedSinceChange = trackChangedAt > 0 ? now - trackChangedAt : Infinity;
+        if (previousTrackCoverUrl && elapsedSinceChange > STALE_COVER_GUARD_MS) {
+            // Release guard after grace window so different albums that genuinely share art still paint.
+            previousTrackCoverUrl = "";
+            previousTrackAlbumUri = "";
+        }
 
-        if (info.coverUrl) {
+        let coverUrl = info.coverUrl;
+        const isDifferentAlbum =
+            !info.albumUri || !previousTrackAlbumUri || info.albumUri !== previousTrackAlbumUri;
+        let isStalePrevCover = Boolean(
+            previousTrackCoverUrl && coverUrl === previousTrackCoverUrl && isDifferentAlbum
+        );
+
+        if (isStalePrevCover && elapsedSinceChange >= DOM_FALLBACK_AFTER_MS) {
+            const domCover = readDomNowPlayingCover();
+            if (domCover && domCover !== previousTrackCoverUrl) {
+                coverUrl = domCover;
+                isStalePrevCover = false;
+            }
+        }
+
+        if (coverUrl && !isStalePrevCover && coverUrl !== appliedCoverUrl) {
+            appliedCoverUrl = coverUrl;
+            previousTrackCoverUrl = "";
+            previousTrackAlbumUri = "";
             const hasCachedColor = Boolean(info.uri && colorCache.has(info.uri));
-            background.setCoverUrl(info.coverUrl, { needsFallbackColor: !hasCachedColor });
+            background.setCoverUrl(coverUrl, { needsFallbackColor: !hasCachedColor });
+        } else if (previousTrackCoverUrl && coverUrl && coverUrl !== previousTrackCoverUrl) {
+            previousTrackCoverUrl = "";
+            previousTrackAlbumUri = "";
         }
 
-        resolveTrackAccent(info).catch(() => {});
-        loadMotionForTrack(info.uri).catch(() => {});
+        const yearLineKey = `${info.uri}::${info.albumUri}::${info.albumTitle}::${info.isAd}::${info.isEpisode}`;
+        if (yearLineKey !== appliedYearLineKey) {
+            appliedYearLineKey = yearLineKey;
+            enhancements.updateForTrack(info, { pulse: trackChanged });
+        }
+
+        if (info.uri && accentResolvedForUri !== info.uri) {
+            const reqUri = info.uri;
+            resolveTrackAccent({ ...info, coverUrl: isStalePrevCover ? "" : coverUrl })
+                .then((ok) => {
+                    if (ok && reqUri === activeTrackUri) {
+                        accentResolvedForUri = reqUri;
+                    }
+                })
+                .catch(() => {});
+        }
+
+        if (info.uri && motionLoadedForUri !== info.uri) {
+            motionLoadedForUri = info.uri;
+            loadMotionForTrack(info.uri).catch(() => {});
+        }
     }
 
     function syncSpicyLyricsSuspend() {
@@ -219,6 +310,7 @@ function boot() {
 
     document.addEventListener("visibilitychange", () => {
         background.setSuspended("hidden", Boolean(document.hidden));
+        if (!document.hidden) syncPlaybackState(null);
     });
     background.setSuspended("hidden", Boolean(document.hidden));
 
@@ -229,12 +321,27 @@ function boot() {
 
     setupHiddenCanvasPauser();
 
-    globalThis.Spicetify.Player.addEventListener("songchange", () => handleSongChange(0));
+    globalThis.Spicetify.Player.addEventListener("songchange", (e) => syncPlaybackState(e?.data));
     globalThis.Spicetify.Player.addEventListener("onplaypause", () => {
         settingsUI.updateStatus(background.getStatus());
+        syncPlaybackState(null);
     });
 
-    handleSongChange(0);
+    // Listen directly to Spotify's native PlayerAPI update emitter so metadata/image
+    // hydration ticks after `songchange` apply immediately without waiting.
+    try {
+        const playerApi = globalThis.Spicetify?.Platform?.PlayerAPI ?? globalThis.Spicetify?.Player?.origin;
+        playerApi?._events?.addListener?.("update", (e) => syncPlaybackState(e?.data));
+    } catch {
+        /* ignore */
+    }
+
+    // Lightweight safety-net poll (skips when hidden; exits in <0.01ms when unchanged).
+    setInterval(() => {
+        if (!document.hidden) syncPlaybackState(null);
+    }, WATCHER_INTERVAL_MS);
+
+    syncPlaybackState(null);
 
     globalThis.SpicyDynamic = {
         version: VERSION,
@@ -243,7 +350,12 @@ function boot() {
         getSettings: () => store.get(),
         setSettings: (patch) => store.update(patch),
         resetSettings: () => store.reset(),
-        getStatus: () => background.getStatus()
+        getStatus: () => ({
+            ...background.getStatus(),
+            activeTrackUri,
+            appliedCoverUrl
+        }),
+        resync: () => syncPlaybackState(null)
     };
 
     try {
