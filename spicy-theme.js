@@ -156,6 +156,7 @@
     showYearLine: !0
   });
   function clampNumber(value, min, max, fallback) {
+    if (value == null || typeof value == "string" && value.trim() === "") return fallback;
     let n = Number(value);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
   }
@@ -377,6 +378,18 @@
     let refreshed = await tryRefreshToken();
     return !refreshed || refreshed === token ? res : send(refreshed);
   }
+  function rememberNotFound(trackId) {
+    let now = Date.now();
+    if (notFoundCache.size >= 100) {
+      for (let [id, expiresAt] of notFoundCache)
+        expiresAt <= now && notFoundCache.delete(id);
+      if (notFoundCache.size >= 100) {
+        let oldest = notFoundCache.keys().next().value;
+        oldest !== void 0 && notFoundCache.delete(oldest);
+      }
+    }
+    notFoundCache.set(trackId, now + 216e5);
+  }
   function storeAnalysis(trackId, data) {
     if (analysisCache.size >= 50) {
       let oldest = analysisCache.keys().next().value;
@@ -399,7 +412,7 @@
         let res = await authenticatedFetch(url);
         if (!res) return null;
         if (res.status === 404)
-          return notFoundCache.set(trackId, Date.now() + 216e5), null;
+          return rememberNotFound(trackId), null;
         if (!res.ok) return null;
         let json = await res.json();
         return isAudioAnalysisData(json) ? (storeAnalysis(trackId, json), json) : null;
@@ -1435,8 +1448,38 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
 
   // src/background.js
   var COVER_CACHE_MAX = 24, MAX_BACKING_PIXELS = 55e4, MIN_BACKING_W = 320, MIN_BACKING_H = 180, TRANSITION_MS = 750;
+  function resolveBgMode(settingsMode, kawarpFailed) {
+    return kawarpFailed && settingsMode === "dynamic" ? "static" : settingsMode;
+  }
+  function readPlayerStateFallback(spicetify) {
+    try {
+      return spicetify?.Platform?.PlayerAPI?._state ?? spicetify?.Player?.data ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function readPlaybackSnapshot(spicetify = globalThis.Spicetify) {
+    let playing = !1, positionMs = 0, resolved = !1;
+    try {
+      playing = spicetify?.Player?.isPlaying?.() === !0, resolved = !0;
+    } catch {
+    }
+    try {
+      let progress = spicetify?.Player?.getProgress?.();
+      Number.isFinite(progress) && (positionMs = progress);
+    } catch {
+    }
+    if (!resolved || positionMs === 0) {
+      let state = readPlayerStateFallback(spicetify);
+      if (state && typeof state.isPaused == "boolean" && (resolved || (playing = !state.isPaused), positionMs === 0 && Number.isFinite(state.positionAsOfTimestamp))) {
+        let elapsed = !state.isPaused && Number.isFinite(state.timestamp) ? Math.max(0, Date.now() - state.timestamp) : 0;
+        positionMs = state.positionAsOfTimestamp + elapsed;
+      }
+    }
+    return { playing, positionMs };
+  }
   function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
-    let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, activeSettings = getSettings(), hasLoadedRealCover = !1, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, currentCoverUrl = null, currentDataUrl = null, currentImageData = null, appliedKawarpUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
+    let coverCache = /* @__PURE__ */ new Map(), motionClock = new MotionClock(), reducedMotionQuery = typeof window < "u" && typeof window.matchMedia == "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: !1 }, activeSettings = getSettings(), hasLoadedRealCover = !1, rootEl = null, canvasEl = null, staticLayerEl = null, colorLayerEl = null, vignetteEl = null, kawarp = null, kawarpFailed = !1, rafId = null, lastFrameMs = 0, lastMotionMs = 0, running = !1, renderErrorCount = 0, MAX_RENDER_ERRORS = 3, currentCoverUrl = null, currentDataUrl = null, currentImageData = null, appliedKawarpUrl = null, currentAccentHex = "#1db954", currentTrackMotion = null, activeStaticSlide = null, pendingDecodeUrl = null, resizeTimer = null, decodeCanvas = null, decodeCtx = null, suspend = new SuspendController(() => {
       syncLoop(), emitStatus();
     });
     function getDecodeContext() {
@@ -1463,6 +1506,15 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         } catch {
         }
     }
+    function getEffectiveMode() {
+      return resolveBgMode(activeSettings.bgMode, kawarpFailed);
+    }
+    function syncBgModeDataset() {
+      let root = document.documentElement;
+      if (!root) return;
+      let mode = getEffectiveMode();
+      root.dataset.sdBgMode !== mode && (root.dataset.sdBgMode = mode);
+    }
     function computeTintIntensity(hex) {
       let luma = isValidHex(hex) ? getLuminance(hex) : 0.45;
       return isRedDominantHex(hex) ? 0.18 : luma <= 0.75 ? 0 : Math.min(0.22, (luma - 0.75) / 0.25 * 0.22);
@@ -1486,25 +1538,26 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         }), currentImageData ? (kawarp.loadFromImageData(currentImageData), appliedKawarpUrl = currentCoverUrl, hasLoadedRealCover = !0, kawarp.transitionDuration = TRANSITION_MS) : currentDataUrl && (kawarp.loadBase64(currentDataUrl).catch(() => {
         }), appliedKawarpUrl = currentCoverUrl, hasLoadedRealCover = !0, kawarp.transitionDuration = TRANSITION_MS), kawarp;
       } catch (err) {
-        return kawarpFailed = !0, suspend.set("error", !0), console.warn("[SpicyTheme] WebGL Kawarp init failed, falling back to static blur:", err), rootEl && (document.documentElement.dataset.sdBgMode = "static"), emitStatus(), null;
+        return kawarpFailed = !0, suspend.set("error", !0), console.warn("[SpicyTheme] WebGL Kawarp init failed, falling back to static blur:", err), syncBgModeDataset(), emitStatus(), null;
       }
     }
     function renderFrameNow(nowMs) {
       if (!kawarp) return;
       let s = activeSettings, dt = lastMotionMs > 0 ? (nowMs - lastMotionMs) / 1e3 : 0.016;
-      if (lastMotionMs = nowMs, s.musicReactive) {
-        let playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? !1, posMs = globalThis.Spicetify?.Player?.getProgress?.() ?? 0;
+      lastMotionMs = nowMs;
+      let { playing, positionMs } = readPlaybackSnapshot();
+      if (s.musicReactive)
         motionClock.step({
           dt,
-          position: posMs / 1e3,
+          position: positionMs / 1e3,
           playing,
           reducedMotion: reducedMotionQuery.matches,
           calm: !1,
           track: currentTrackMotion,
           intensity: s.motionIntensity
         }), Math.abs(kawarp.scale - motionClock.scale) > 5e-4 && (kawarp.scale = motionClock.scale), kawarp.renderFrame(motionClock.time);
-      } else {
-        let targetSpeed = (globalThis.Spicetify?.Player?.isPlaying?.() ?? !1) && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
+      else {
+        let targetSpeed = playing && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
         kawarp.animationSpeed !== targetSpeed && (kawarp.animationSpeed = targetSpeed), kawarp.scale !== 1 && (kawarp.scale = 1), kawarp.renderFrame();
       }
     }
@@ -1515,9 +1568,9 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       if (!(lastFrameMs > 0 && nowMs - lastFrameMs < frameBudget - 1)) {
         lastFrameMs = nowMs;
         try {
-          renderFrameNow(nowMs);
+          renderFrameNow(nowMs), renderErrorCount = 0;
         } catch (err) {
-          console.warn("[SpicyTheme] Kawarp render error:", err), stopLoop(), suspend.set("error", !0);
+          renderErrorCount++, renderErrorCount === 1 && console.warn("[SpicyTheme] Kawarp render error:", err), renderErrorCount >= MAX_RENDER_ERRORS && (console.warn("[SpicyTheme] Kawarp render failed repeatedly, suspending:", err), stopLoop(), suspend.set("error", !0));
         }
       }
     }
@@ -1525,7 +1578,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       if (running) return;
       let k = ensureKawarp();
       if (k) {
-        running = !0, lastFrameMs = 0, lastMotionMs = performance.now();
+        running = !0, renderErrorCount = 0, lastFrameMs = 0, lastMotionMs = performance.now();
         try {
           k.renderFrame(activeSettings.musicReactive ? motionClock.time : void 0);
         } catch {
@@ -1576,7 +1629,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
           }
         }
       } else s.bgMode === "dynamic" && !suspend.isSuspended() && ensureKawarp();
-      s.bgMode === "static" ? crossfadeStaticSlide(dataUrl) : activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${dataUrl}")`);
+      getEffectiveMode() === "static" ? crossfadeStaticSlide(dataUrl) : activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${dataUrl}")`);
     }
     function setCoverUrl(httpUrl, { needsFallbackColor = !1 } = {}) {
       if (ensureDom(), !httpUrl || !/^https?:/i.test(httpUrl)) return;
@@ -1618,7 +1671,8 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         }
     }
     function setTrackMotion(trackMotion) {
-      currentTrackMotion = trackMotion || null, emitStatus();
+      let next = trackMotion || null;
+      currentTrackMotion !== next && (currentTrackMotion = next, emitStatus());
     }
     function applySettings(settings) {
       if (activeSettings = settings || getSettings(), ensureDom(), kawarp)
@@ -1626,12 +1680,12 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
           kawarp.blurPasses !== activeSettings.blurPasses && (kawarp.blurPasses = activeSettings.blurPasses), kawarp.saturation !== 1.5 && (kawarp.saturation = 1.5), kawarp.tintIntensity = computeTintIntensity(currentAccentHex);
         } catch {
         }
-      activeSettings.bgMode === "static" && currentDataUrl && !activeStaticSlide ? crossfadeStaticSlide(currentDataUrl) : activeSettings.bgMode === "static" && currentDataUrl && activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`), syncLoop(), emitStatus();
+      getEffectiveMode() === "static" && currentDataUrl && !activeStaticSlide ? crossfadeStaticSlide(currentDataUrl) : getEffectiveMode() === "static" && currentDataUrl && activeStaticSlide && activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`), syncBgModeDataset(), syncLoop(), emitStatus();
     }
     function getStatus() {
       let s = activeSettings;
       return {
-        bgMode: kawarpFailed && s.bgMode === "dynamic" ? "static" : s.bgMode,
+        bgMode: getEffectiveMode(),
         running,
         suspended: suspend.isSuspended(),
         suspendReasons: suspend.getReasons(),
@@ -1668,7 +1722,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     }
     return {
       init: () => {
-        ensureDom(), syncLoop(), emitStatus();
+        ensureDom(), syncBgModeDataset(), syncLoop(), emitStatus();
       },
       setCoverUrl,
       setAccent,
@@ -1682,15 +1736,14 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }
 
   // src/playerEnhancements.js
-  var YEAR_LINE_HOSTS = [
-    '[data-testid="now-playing-widget-v2-byline"]',
+  var BYLINE_SELECTOR = '[data-testid="now-playing-widget-v2-byline"]', LEGACY_YEAR_LINE_HOSTS = [
     '[data-testid="now-playing-widget"]',
     ".main-trackInfo-container:not(#upcomingSongDiv)"
   ], IMAGE_LABEL_PRIORITY = ["xlarge", "large", "standard", "default", "small"], DOM_COVER_SELECTORS = [
     '[data-testid="now-playing-widget"] img',
     '[data-testid="CoverSlotCollapsed__container"] img',
     ".main-nowPlayingWidget-coverArt img"
-  ], albumInfoCache = /* @__PURE__ */ new Map(), MAX_ALBUM_CACHE = 80;
+  ], albumInfoCache = /* @__PURE__ */ new Map(), MAX_ALBUM_CACHE = 80, YEAR_RETRY_DELAYS_MS = [1500, 5e3, 15e3];
   function getPlaybackState(overrideState = null) {
     if (overrideState && typeof overrideState == "object")
       return overrideState;
@@ -1753,7 +1806,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   function getCoverInfo(overrideState = null) {
     let item = getPlaybackItem(overrideState), meta = item?.metadata ?? {}, albumUri = item?.album?.uri ?? meta.album_uri ?? "", albumTitle = item?.album?.name ?? meta.album_title ?? "";
     return {
-      uri: item?.uri ?? albumUri ?? "",
+      uri: item?.uri || albumUri || "",
       albumUri,
       albumTitle,
       coverUrl: extractCoverUrlFromItem(item),
@@ -1776,71 +1829,129 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     }
     return host;
   }
-  function resolveYearLineHost() {
-    for (let sel of YEAR_LINE_HOSTS) {
-      let el = document.querySelector(sel);
-      if (el) return el;
+  function resolveYearLineTarget() {
+    let byline = document.querySelector(BYLINE_SELECTOR);
+    if (byline) {
+      let overlay2 = typeof byline.closest == "function" ? byline.closest(".main-trackInfo-overlay") : null;
+      if (overlay2?.parentElement)
+        return { container: overlay2.parentElement, after: overlay2 };
+      if (byline.parentElement)
+        return { container: byline.parentElement, after: byline };
+    }
+    let overlay = document.querySelector(".main-trackInfo-overlay");
+    if (overlay?.parentElement)
+      return { container: overlay.parentElement, after: overlay };
+    for (let sel of LEGACY_YEAR_LINE_HOSTS) {
+      let host = document.querySelector(sel);
+      if (host) return { container: findTrackTextColumn(host), after: null };
     }
     return null;
   }
+  function extractYear(value) {
+    let year = String(value || "").slice(0, 4);
+    return /^\d{4}$/.test(year) ? year : "";
+  }
+  function getAccessToken2() {
+    try {
+      let authState = globalThis.Spicetify?.Platform?.AuthorizationAPI?.getState?.(), token = authState?.token?.accessToken || authState?.accessToken;
+      if (typeof token == "string" && token.length > 0) return token;
+    } catch {
+    }
+    try {
+      let token = globalThis.Spicetify?.Platform?.Session?.accessToken;
+      if (typeof token == "string" && token.length > 0) return token;
+    } catch {
+    }
+    return null;
+  }
+  async function resolveAlbumDate(albumUri) {
+    let id = albumUri.split(":")[2];
+    try {
+      let sp = globalThis.Spicetify;
+      if (sp?.GraphQL?.Request && sp?.GraphQL?.Definitions?.getAlbum) {
+        let res = await sp.GraphQL.Request(sp.GraphQL.Definitions.getAlbum, {
+          uri: albumUri,
+          locale: "",
+          offset: 0,
+          limit: 1
+        }), year = extractYear(res?.data?.albumUnion?.date?.isoString);
+        if (year) return year;
+      }
+    } catch {
+    }
+    try {
+      if (id && globalThis.Spicetify?.CosmosAsync?.get) {
+        let res = await globalThis.Spicetify.CosmosAsync.get(`https://api.spotify.com/v1/albums/${id}`), year = extractYear(res?.release_date);
+        if (year) return year;
+      }
+    } catch {
+    }
+    try {
+      let token = getAccessToken2();
+      if (id && token) {
+        let res = await fetch(`https://api.spotify.com/v1/albums/${encodeURIComponent(id)}`, {
+          headers: { Accept: "application/json", Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          let json = await res.json(), year = extractYear(json?.release_date);
+          if (year) return year;
+        }
+      }
+    } catch {
+    }
+    return "";
+  }
   async function fetchAlbumDate(albumUri) {
     if (!albumUri || !albumUri.includes("spotify:album:")) return "";
-    if (albumInfoCache.has(albumUri)) return albumInfoCache.get(albumUri);
-    let task = (async () => {
-      try {
-        let sp = globalThis.Spicetify;
-        if (sp?.GraphQL?.Request && sp?.GraphQL?.Definitions?.getAlbum) {
-          let iso = (await sp.GraphQL.Request(sp.GraphQL.Definitions.getAlbum, {
-            uri: albumUri,
-            locale: "",
-            offset: 0,
-            limit: 1
-          }))?.data?.albumUnion?.date?.isoString;
-          if (iso) {
-            let year = String(iso).slice(0, 4);
-            if (/^\d{4}$/.test(year)) return year;
-          }
-        }
-      } catch {
-      }
-      try {
-        let id = albumUri.split(":")[2];
-        if (id && globalThis.Spicetify?.CosmosAsync?.get) {
-          let rel = (await globalThis.Spicetify.CosmosAsync.get(`https://api.spotify.com/v1/albums/${id}`))?.release_date;
-          if (rel) {
-            let year = String(rel).slice(0, 4);
-            if (/^\d{4}$/.test(year)) return year;
-          }
-        }
-      } catch {
-      }
-      return "";
-    })();
+    let cached = albumInfoCache.get(albumUri);
+    if (cached) return cached;
+    let task = resolveAlbumDate(albumUri);
     if (albumInfoCache.size >= MAX_ALBUM_CACHE) {
       let oldest = albumInfoCache.keys().next().value;
       oldest !== void 0 && albumInfoCache.delete(oldest);
     }
-    return albumInfoCache.set(albumUri, task), task;
+    albumInfoCache.set(albumUri, task);
+    let year = await task;
+    return !year && albumInfoCache.get(albumUri) === task && albumInfoCache.delete(albumUri), year;
   }
   function createPlayerEnhancements({ getSettings }) {
-    let activeTrackUri = "", pulseTimer = null;
-    function removeYearLine() {
-      let el = document.getElementById("sd-track-year-line");
-      el && el.remove();
+    let activeTrackUri = "", pulseTimer = null, currentLineHtml = "", currentLineUri = "", retryTimer = null, yearFetchTimer = null, yearFetchToken = 0;
+    function cancelMountRetry() {
+      retryTimer && (clearTimeout(retryTimer), retryTimer = null);
     }
-    function renderYearLine(text, trackUri, retries = 0) {
+    function cancelYearFetch() {
+      yearFetchTimer && (clearTimeout(yearFetchTimer), yearFetchTimer = null), yearFetchToken++;
+    }
+    function removeYearLine() {
+      cancelMountRetry(), cancelYearFetch();
+      let el = document.getElementById("sd-track-year-line");
+      el && el.remove(), currentLineHtml = "", currentLineUri = "";
+    }
+    function mountYearLine(html, trackUri) {
+      if (!getSettings().showYearLine || trackUri !== activeTrackUri) return !1;
+      let target = resolveYearLineTarget();
+      if (!target?.container) return !1;
+      let node = document.getElementById("sd-track-year-line");
+      return node || (node = document.createElement("div"), node.id = "sd-track-year-line"), (node.parentElement !== target.container || target.after && node.previousElementSibling !== target.after) && (target.after ? target.after.insertAdjacentElement("afterend", node) : target.container.appendChild(node)), node.innerHTML !== html && (node.innerHTML = html), node.style.display = html ? "" : "none", currentLineHtml = html, currentLineUri = trackUri, !0;
+    }
+    function renderYearLine(text, trackUri, retriesLeft = 12) {
       if (!getSettings().showYearLine) {
         removeYearLine();
         return;
       }
-      if (trackUri !== activeTrackUri) return;
-      let host = resolveYearLineHost();
-      if (!host) {
-        retries < 12 && setTimeout(() => renderYearLine(text, trackUri, retries + 1), 300);
-        return;
+      trackUri === activeTrackUri && (cancelMountRetry(), !mountYearLine(text, trackUri) && (currentLineHtml = text, currentLineUri = trackUri, retriesLeft > 0 && (retryTimer = setTimeout(() => {
+        retryTimer = null, renderYearLine(text, trackUri, retriesLeft - 1);
+      }, 300))));
+    }
+    function ensureYearLineMounted() {
+      if (!getSettings().showYearLine || !currentLineHtml || currentLineUri !== activeTrackUri) return;
+      let node = document.getElementById("sd-track-year-line");
+      if (node?.isConnected) {
+        let target = resolveYearLineTarget();
+        if (target?.container && node.parentElement === target.container && (!target.after || node.previousElementSibling === target.after))
+          return;
       }
-      let column = findTrackTextColumn(host), node = document.getElementById("sd-track-year-line");
-      node || (node = document.createElement("div"), node.id = "sd-track-year-line"), node.parentElement !== column && column.appendChild(node), node.innerHTML = text, node.style.display = text ? "" : "none";
+      mountYearLine(currentLineHtml, activeTrackUri);
     }
     function triggerTrackSwapPulse() {
       let root = document.documentElement;
@@ -1853,7 +1964,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         removeYearLine();
         return;
       }
-      if (coverInfo.isAd) {
+      if (cancelYearFetch(), coverInfo.isAd) {
         renderYearLine("<span>Advertisement</span>", coverInfo.uri);
         return;
       }
@@ -1867,15 +1978,32 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         removeYearLine();
         return;
       }
-      renderYearLine(`<span>${title}</span>`, coverInfo.uri), coverInfo.albumUri && !coverInfo.isLocal && fetchAlbumDate(coverInfo.albumUri).then((year) => {
-        !year || coverInfo.uri !== activeTrackUri || !getSettings().showYearLine || renderYearLine(`<span>${title}</span><span class="sd-year-dot"> \u2022 </span><span>${year}</span>`, coverInfo.uri);
-      });
+      if (renderYearLine(`<span>${title}</span>`, coverInfo.uri), coverInfo.albumUri && !coverInfo.isLocal) {
+        let reqUri = coverInfo.uri, reqAlbumUri = coverInfo.albumUri, token = yearFetchToken, tryFetch = (attempt) => {
+          fetchAlbumDate(reqAlbumUri).then((year) => {
+            if (!(token !== yearFetchToken || reqUri !== activeTrackUri || !getSettings().showYearLine)) {
+              if (year) {
+                renderYearLine(
+                  `<span>${title}</span><span class="sd-year-dot"> \u2022 </span><span>${year}</span>`,
+                  reqUri
+                );
+                return;
+              }
+              attempt < YEAR_RETRY_DELAYS_MS.length && (yearFetchTimer = setTimeout(() => {
+                yearFetchTimer = null, tryFetch(attempt + 1);
+              }, YEAR_RETRY_DELAYS_MS[attempt]));
+            }
+          });
+        };
+        tryFetch(0);
+      }
     }
     function syncVisibility() {
       getSettings().showYearLine ? activeTrackUri && updateForTrack(getCoverInfo(), { pulse: !1 }) : removeYearLine();
     }
     return {
       updateForTrack,
+      ensureYearLineMounted,
       syncVisibility,
       dispose: () => {
         pulseTimer && clearTimeout(pulseTimer), removeYearLine();
@@ -1892,11 +2020,12 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }, ICON_SLIDERS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M10.5 2a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 2zm-5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5H6.915a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h2.585A1.5 1.5 0 0 1 5.5 6.5zm5 4.5a1.5 1.5 0 0 1 1.415 1H14.5a.75.75 0 0 1 0 1.5h-2.585a1.5 1.5 0 0 1-2.83 0H1.5a.75.75 0 0 1 0-1.5h7.585A1.5 1.5 0 0 1 10.5 11z"/></svg>', ICON_ZEN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="M2 3.25A1.25 1.25 0 0 1 3.25 2h2.5a.75.75 0 0 1 0 1.5H3.5v2.25a.75.75 0 0 1-1.5 0v-2.5zm8.25-.5a.75.75 0 0 1 0-1.5h2.5A1.25 1.25 0 0 1 14 2.5v2.5a.75.75 0 0 1-1.5 0V2.75h-2.25zM2.75 10.25a.75.75 0 0 1 .75.75v1.5H5.75a.75.75 0 0 1 0 1.5h-2.5A1.25 1.25 0 0 1 2 12.75v-1.75a.75.75 0 0 1 .75-.75zm10.5 0a.75.75 0 0 1 .75.75v1.75A1.25 1.25 0 0 1 12.75 14h-2.5a.75.75 0 0 1 0-1.5h2.25V11a.75.75 0 0 1 .75-.75z"/></svg>', ICON_CLOSE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/></svg>', ICON_TAB_BG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="m2.5 11 3.2-3.2a1 1 0 0 1 1.4 0L10 10.7l1.8-1.8a1 1 0 0 1 1.4 0l.5.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>', ICON_TAB_MOTION = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="pointer-events:none"><path d="M1.5 8c1.5-3.5 3-3.5 4.5 0s3 3.5 4.5 0 2.5-3 4-1.2"/></svg>', ICON_TAB_UI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6h12M6 6v7.5"/></svg>', VERSION_LABEL = "v1.2.0";
   function formatStatusText(status) {
     if (!status) return "Initializing\u2026";
+    if (status.suspended && status.suspendReasons?.includes("error")) return "Fallback \u2022 Static";
     if (status.bgMode === "off") return "Background Off";
     if (status.bgMode === "color") return "Color Wash Active";
     if (status.bgMode === "static") return "Static Blur Active";
     if (status.suspended)
-      return status.suspendReasons.includes("spicy-lyrics") ? "Paused \u2022 Spicy Lyrics" : status.suspendReasons.includes("hidden") ? "Paused \u2022 Hidden" : status.suspendReasons.includes("error") ? "Fallback \u2022 Static" : "Paused";
+      return status.suspendReasons?.includes("spicy-lyrics") ? "Paused \u2022 Spicy Lyrics" : status.suspendReasons?.includes("hidden") ? "Paused \u2022 Hidden" : "Paused";
     let motion = status.musicReactive ? status.trackAnalyzed ? "Music-Reactive" : "Ambient Drift" : "Smooth Warp";
     return `WebGL \u2022 ${status.fpsCap} FPS \u2022 ${motion}`;
   }
@@ -2184,6 +2313,10 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       }
       mountRetries++ < 30 && (mountTimer = setTimeout(scheduleTopbarMount, 350));
     }
+    function ensureMounted() {
+      let pill = document.getElementById("sd-topbar-pill");
+      return pill?.isConnected && pill.querySelector("#sd-topbar-settings-btn") && pill.querySelector("#sd-topbar-zen-btn") ? !0 : (mountRetries = 0, scheduleTopbarMount(), !1);
+    }
     function registerSpicetifyMenu() {
       try {
         let Menu = globalThis.Spicetify?.Menu;
@@ -2214,6 +2347,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     }
     return {
       init,
+      ensureMounted,
       open,
       close,
       toggle,
@@ -2226,7 +2360,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
   }
 
   // src/index.js
-  var VERSION = "1.2.0", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [60, 180, 450, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 1500;
+  var VERSION = "1.2.0", COLOR_CACHE_MAX = 200, PROBE_DELAYS_MS = [60, 180, 450, 900], STALE_COVER_GUARD_MS = 650, DOM_FALLBACK_AFTER_MS = 180, WATCHER_INTERVAL_MS = 1500, MOTION_RETRY_MS = 15e3, YEAR_LINE_GUARD_MS = 40, YEAR_LINE_BAR_SELECTOR = '[data-testid="now-playing-bar"]';
   function waitForSpotify(cb) {
     if (globalThis.Spicetify?.Player && globalThis.Spicetify?.Platform && globalThis.document?.body) {
       cb();
@@ -2235,7 +2369,7 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     setTimeout(() => waitForSpotify(cb), 120);
   }
   function boot() {
-    let store = createSettingsStore(), writer = createThemeVarWriter(document.documentElement), colorCache = /* @__PURE__ */ new Map(), appliedHex = null, activeTrackUri = "", activeAlbumUri = "", appliedCoverUrl = "", appliedYearLineKey = "", accentResolvedForUri = "", motionLoadedForUri = "", previousTrackCoverUrl = "", previousTrackAlbumUri = "", trackChangedAt = 0, probeTimers = [], spicyLyricsVisible = !1, settingsUI = null;
+    let store = createSettingsStore(), writer = createThemeVarWriter(document.documentElement), colorCache = /* @__PURE__ */ new Map(), appliedHex = null, activeTrackUri = "", activeAlbumUri = "", appliedCoverUrl = "", appliedYearLineKey = "", accentResolvedForUri = "", motionAttemptUri = "", motionFailedUri = "", motionRetryAt = 0, previousTrackCoverUrl = "", previousTrackAlbumUri = "", trackChangedAt = 0, probeTimers = [], spicyLyricsVisible = !1, settingsUI = null, yearLineObserver = null, yearLineObserverTarget = null, yearLineGuardTimer = null;
     applySettingsToDom(store.get(), document.documentElement), document.documentElement.style.setProperty("--warning_message", " ");
     let background = createBackgroundEngine({
       getSettings: () => store.get(),
@@ -2333,18 +2467,32 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
       return fallback && uri === activeTrackUri ? (applyAccentColor(fallback, uri), !0) : !1;
     }
     async function loadMotionForTrack(uri) {
-      if (!store.get().musicReactive || !uri || !uri.startsWith("spotify:track:")) {
-        background.setTrackMotion(null);
-        return;
-      }
+      if (!store.get().musicReactive || !uri || !uri.startsWith("spotify:track:"))
+        return background.setTrackMotion(null), !1;
       let data = await getAudioAnalysis(uri);
-      uri === activeTrackUri && background.setTrackMotion(data ? new TrackMotion(data) : null);
+      return uri !== activeTrackUri ? !!data : store.get().musicReactive ? (background.setTrackMotion(data ? new TrackMotion(data) : null), !!data) : (background.setTrackMotion(null), !1);
+    }
+    function requestMotionForTrack(uri) {
+      !uri || !uri.startsWith("spotify:track:") || (motionAttemptUri = uri, motionFailedUri = "", motionRetryAt = Date.now() + MOTION_RETRY_MS, loadMotionForTrack(uri).then((ok) => {
+        uri === activeTrackUri && (ok ? motionRetryAt = 0 : (motionFailedUri = uri, motionRetryAt = Date.now() + MOTION_RETRY_MS));
+      }).catch(() => {
+        uri === activeTrackUri && (motionFailedUri = uri, motionRetryAt = Date.now() + MOTION_RETRY_MS);
+      }));
+    }
+    function ensureYearLineGuard() {
+      if (enhancements.ensureYearLineMounted(), typeof MutationObserver != "function") return;
+      let bar = document.querySelector(YEAR_LINE_BAR_SELECTOR);
+      !bar || bar === yearLineObserverTarget || (yearLineObserver && yearLineObserver.disconnect(), yearLineObserverTarget = bar, yearLineObserver = new MutationObserver(() => {
+        yearLineGuardTimer || (yearLineGuardTimer = setTimeout(() => {
+          yearLineGuardTimer = null, enhancements.ensureYearLineMounted();
+        }, YEAR_LINE_GUARD_MS));
+      }), yearLineObserver.observe(bar, { childList: !0, subtree: !0 }));
     }
     function syncPlaybackState(overrideState = null) {
       let info = getCoverInfo(overrideState);
       if (!info.uri && !info.coverUrl) return;
       let now = Date.now(), trackChanged = !!(info.uri && info.uri !== activeTrackUri);
-      trackChanged ? (previousTrackCoverUrl = appliedCoverUrl, previousTrackAlbumUri = activeAlbumUri, trackChangedAt = now, activeTrackUri = info.uri, activeAlbumUri = info.albumUri, accentResolvedForUri = "", motionLoadedForUri = "", scheduleHydrationProbes()) : info.albumUri && (activeAlbumUri = info.albumUri);
+      trackChanged ? (previousTrackCoverUrl = appliedCoverUrl, previousTrackAlbumUri = activeAlbumUri, trackChangedAt = now, activeTrackUri = info.uri, activeAlbumUri = info.albumUri, accentResolvedForUri = "", motionAttemptUri = "", motionFailedUri = "", motionRetryAt = 0, background.setTrackMotion(null), scheduleHydrationProbes()) : info.albumUri && (activeAlbumUri = info.albumUri);
       let elapsedSinceChange = trackChangedAt > 0 ? now - trackChangedAt : 1 / 0;
       previousTrackCoverUrl && elapsedSinceChange > STALE_COVER_GUARD_MS && (previousTrackCoverUrl = "", previousTrackAlbumUri = "");
       let coverUrl = info.coverUrl, isDifferentAlbum = !info.albumUri || !previousTrackAlbumUri || info.albumUri !== previousTrackAlbumUri, isStalePrevCover = !!(previousTrackCoverUrl && coverUrl === previousTrackCoverUrl && isDifferentAlbum);
@@ -2358,23 +2506,21 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
         background.setCoverUrl(coverUrl, { needsFallbackColor: !hasCachedColor });
       } else previousTrackCoverUrl && coverUrl && coverUrl !== previousTrackCoverUrl && (previousTrackCoverUrl = "", previousTrackAlbumUri = "");
       let yearLineKey = `${info.uri}::${info.albumUri}::${info.albumTitle}::${info.isAd}::${info.isEpisode}`;
-      if (yearLineKey !== appliedYearLineKey && (appliedYearLineKey = yearLineKey, enhancements.updateForTrack(info, { pulse: trackChanged })), info.uri && accentResolvedForUri !== info.uri) {
+      if (yearLineKey !== appliedYearLineKey && (appliedYearLineKey = yearLineKey, enhancements.updateForTrack(info, { pulse: trackChanged })), ensureYearLineGuard(), info.uri && accentResolvedForUri !== info.uri) {
         let reqUri = info.uri;
         resolveTrackAccent({ ...info, coverUrl: isStalePrevCover ? "" : coverUrl }).then((ok) => {
           ok && reqUri === activeTrackUri && (accentResolvedForUri = reqUri);
         }).catch(() => {
         });
       }
-      info.uri && motionLoadedForUri !== info.uri && (motionLoadedForUri = info.uri, loadMotionForTrack(info.uri).catch(() => {
-      }));
+      store.get().musicReactive && !!info.uri && info.uri.startsWith("spotify:track:") ? (motionAttemptUri !== info.uri || motionFailedUri === info.uri && now >= motionRetryAt) && requestMotionForTrack(info.uri) : background.setTrackMotion(null);
     }
     function syncSpicyLyricsSuspend() {
       let shouldPause = store.get().autoPauseSpicyLyrics && spicyLyricsVisible;
       background.setSuspended("spicy-lyrics", shouldPause);
     }
     store.subscribe((next) => {
-      applySettingsToDom(next, document.documentElement), background.applySettings(next), enhancements.syncVisibility(), settingsUI.syncControls(next), syncSpicyLyricsSuspend(), next.musicReactive && activeTrackUri ? loadMotionForTrack(activeTrackUri).catch(() => {
-      }) : next.musicReactive || background.setTrackMotion(null);
+      applySettingsToDom(next, document.documentElement), background.applySettings(next), enhancements.syncVisibility(), settingsUI.syncControls(next), syncSpicyLyricsSuspend(), next.musicReactive && activeTrackUri ? requestMotionForTrack(activeTrackUri) : next.musicReactive || background.setTrackMotion(null);
     }), background.init(), applyAccentColor(DEFAULT_ACCENT, ""), settingsUI.init(), document.addEventListener("visibilitychange", () => {
       background.setSuspended("hidden", !!document.hidden), document.hidden || syncPlaybackState(null);
     }), background.setSuspended("hidden", !!document.hidden), setupSpicyLyricsObserver((active) => {
@@ -2387,8 +2533,8 @@ ${source}` : source), gl.compileShader(shader), !gl.getShaderParameter(shader, g
     } catch {
     }
     setInterval(() => {
-      document.hidden || syncPlaybackState(null);
-    }, WATCHER_INTERVAL_MS), syncPlaybackState(null), globalThis.SpicyTheme = {
+      document.hidden || (settingsUI?.ensureMounted?.(), syncPlaybackState(null), ensureYearLineGuard());
+    }, WATCHER_INTERVAL_MS), syncPlaybackState(null), ensureYearLineGuard(), globalThis.SpicyTheme = {
       version: VERSION,
       openSettings: () => settingsUI.open(),
       closeSettings: () => settingsUI.close(),

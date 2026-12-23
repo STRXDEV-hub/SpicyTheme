@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 function clampNumber(value, min, max, fallback) {
+    if (value === null || value === undefined) return fallback;
+    if (typeof value === "string" && value.trim() === "") return fallback;
     const n = Number(value);
     if (!Number.isFinite(n)) return fallback;
     return Math.min(max, Math.max(min, n));

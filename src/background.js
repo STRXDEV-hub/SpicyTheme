@@ -20,6 +20,56 @@ const MIN_BACKING_W = 320;
 const MIN_BACKING_H = 180;
 const TRANSITION_MS = 750;
 
+export function resolveBgMode(settingsMode, kawarpFailed) {
+    // A failed WebGL init on Dynamic mode falls back to the Static Blur layer.
+    return kawarpFailed && settingsMode === "dynamic" ? "static" : settingsMode;
+}
+
+function readPlayerStateFallback(spicetify) {
+    try {
+        return spicetify?.Platform?.PlayerAPI?._state ?? spicetify?.Player?.data ?? null;
+    } catch {
+        return null;
+    }
+}
+
+export function readPlaybackSnapshot(spicetify = globalThis.Spicetify) {
+    let playing = false;
+    let positionMs = 0;
+    let resolved = false;
+
+    // Spicetify's Player wrapper can throw while its internal _state is not
+    // hydrated yet (very common during Spotify startup / track switches).
+    // Never let that kill the render loop; fall back to Platform.PlayerAPI.
+    try {
+        playing = spicetify?.Player?.isPlaying?.() === true;
+        resolved = true;
+    } catch {
+        /* state not ready yet */
+    }
+    try {
+        const progress = spicetify?.Player?.getProgress?.();
+        if (Number.isFinite(progress)) positionMs = progress;
+    } catch {
+        /* state not ready yet */
+    }
+
+    if (!resolved || positionMs === 0) {
+        const state = readPlayerStateFallback(spicetify);
+        if (state && typeof state.isPaused === "boolean") {
+            if (!resolved) playing = !state.isPaused;
+            if (positionMs === 0 && Number.isFinite(state.positionAsOfTimestamp)) {
+                const elapsed =
+                    !state.isPaused && Number.isFinite(state.timestamp)
+                        ? Math.max(0, Date.now() - state.timestamp)
+                        : 0;
+                positionMs = state.positionAsOfTimestamp + elapsed;
+            }
+        }
+    }
+    return { playing, positionMs };
+}
+
 export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusChange }) {
     const coverCache = new Map(); // httpUrl -> { dataUrl, imageData, fallbackHex }
     const motionClock = new MotionClock();
@@ -43,6 +93,8 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     let lastFrameMs = 0;
     let lastMotionMs = 0;
     let running = false;
+    let renderErrorCount = 0;
+    const MAX_RENDER_ERRORS = 3;
 
     let currentCoverUrl = null;
     let currentDataUrl = null;
@@ -145,6 +197,17 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         }
     }
 
+    function getEffectiveMode() {
+        return resolveBgMode(activeSettings.bgMode, kawarpFailed);
+    }
+
+    function syncBgModeDataset() {
+        const root = document.documentElement;
+        if (!root) return;
+        const mode = getEffectiveMode();
+        if (root.dataset.sdBgMode !== mode) root.dataset.sdBgMode = mode;
+    }
+
     function computeTintIntensity(hex) {
         const luma = isValidHex(hex) ? getLuminance(hex) : 0.45;
         if (isRedDominantHex(hex)) return 0.18;
@@ -186,7 +249,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
             kawarpFailed = true;
             suspend.set("error", true);
             console.warn("[SpicyTheme] WebGL Kawarp init failed, falling back to static blur:", err);
-            if (rootEl) document.documentElement.dataset.sdBgMode = "static";
+            syncBgModeDataset();
             emitStatus();
             return null;
         }
@@ -197,13 +260,12 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         const s = activeSettings;
         const dt = lastMotionMs > 0 ? (nowMs - lastMotionMs) / 1000 : 0.016;
         lastMotionMs = nowMs;
+        const { playing, positionMs } = readPlaybackSnapshot();
 
         if (s.musicReactive) {
-            const playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? false;
-            const posMs = globalThis.Spicetify?.Player?.getProgress?.() ?? 0;
             motionClock.step({
                 dt,
-                position: posMs / 1000,
+                position: positionMs / 1000,
                 playing,
                 reducedMotion: reducedMotionQuery.matches,
                 calm: false,
@@ -215,7 +277,6 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
             }
             kawarp.renderFrame(motionClock.time);
         } else {
-            const playing = globalThis.Spicetify?.Player?.isPlaying?.() ?? false;
             const targetSpeed = playing && !reducedMotionQuery.matches ? 0.85 * s.motionIntensity : 0.1;
             if (kawarp.animationSpeed !== targetSpeed) kawarp.animationSpeed = targetSpeed;
             if (kawarp.scale !== 1) kawarp.scale = 1;
@@ -231,10 +292,19 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         lastFrameMs = nowMs;
         try {
             renderFrameNow(nowMs);
+            renderErrorCount = 0;
         } catch (err) {
-            console.warn("[SpicyTheme] Kawarp render error:", err);
-            stopLoop();
-            suspend.set("error", true);
+            renderErrorCount++;
+            if (renderErrorCount === 1) {
+                console.warn("[SpicyTheme] Kawarp render error:", err);
+            }
+            if (renderErrorCount >= MAX_RENDER_ERRORS) {
+                // Only consecutive failures are treated as fatal; a single transient
+                // exception (e.g. Player state not ready) must never freeze the backdrop.
+                console.warn("[SpicyTheme] Kawarp render failed repeatedly, suspending:", err);
+                stopLoop();
+                suspend.set("error", true);
+            }
         }
     }
 
@@ -243,6 +313,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
         const k = ensureKawarp();
         if (!k) return;
         running = true;
+        renderErrorCount = 0;
         lastFrameMs = 0;
         lastMotionMs = performance.now();
         // Render one immediate frame so switching modes or resuming feels instant.
@@ -353,7 +424,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
             ensureKawarp();
         }
 
-        if (s.bgMode === "static") {
+        if (getEffectiveMode() === "static") {
             crossfadeStaticSlide(dataUrl);
         } else if (activeStaticSlide) {
             // Keep the CSS var fresh so switching to Static Blur later is instantaneous.
@@ -437,7 +508,9 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     }
 
     function setTrackMotion(trackMotion) {
-        currentTrackMotion = trackMotion || null;
+        const next = trackMotion || null;
+        if (currentTrackMotion === next) return;
+        currentTrackMotion = next;
         emitStatus();
     }
 
@@ -453,11 +526,12 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
                 /* ignore */
             }
         }
-        if (activeSettings.bgMode === "static" && currentDataUrl && !activeStaticSlide) {
+        if (getEffectiveMode() === "static" && currentDataUrl && !activeStaticSlide) {
             crossfadeStaticSlide(currentDataUrl);
-        } else if (activeSettings.bgMode === "static" && currentDataUrl && activeStaticSlide) {
+        } else if (getEffectiveMode() === "static" && currentDataUrl && activeStaticSlide) {
             activeStaticSlide.style.setProperty("--sd-cover-image", `url("${currentDataUrl}")`);
         }
+        syncBgModeDataset();
         syncLoop();
         emitStatus();
     }
@@ -465,7 +539,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     function getStatus() {
         const s = activeSettings;
         return {
-            bgMode: kawarpFailed && s.bgMode === "dynamic" ? "static" : s.bgMode,
+            bgMode: getEffectiveMode(),
             running,
             suspended: suspend.isSuspended(),
             suspendReasons: suspend.getReasons(),
@@ -514,6 +588,7 @@ export function createBackgroundEngine({ getSettings, onFallbackColor, onStatusC
     return {
         init: () => {
             ensureDom();
+            syncBgModeDataset();
             syncLoop();
             emitStatus();
         },

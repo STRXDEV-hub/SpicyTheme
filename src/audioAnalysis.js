@@ -4,6 +4,7 @@
  */
 
 const MAX_CACHE_ENTRIES = 50;
+const MAX_NOT_FOUND_ENTRIES = 100;
 const NOT_FOUND_TTL_MS = 6 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -95,6 +96,20 @@ async function authenticatedFetch(url) {
     return send(refreshed);
 }
 
+function rememberNotFound(trackId) {
+    const now = Date.now();
+    if (notFoundCache.size >= MAX_NOT_FOUND_ENTRIES) {
+        for (const [id, expiresAt] of notFoundCache) {
+            if (expiresAt <= now) notFoundCache.delete(id);
+        }
+        if (notFoundCache.size >= MAX_NOT_FOUND_ENTRIES) {
+            const oldest = notFoundCache.keys().next().value;
+            if (oldest !== undefined) notFoundCache.delete(oldest);
+        }
+    }
+    notFoundCache.set(trackId, now + NOT_FOUND_TTL_MS);
+}
+
 function storeAnalysis(trackId, data) {
     if (analysisCache.size >= MAX_CACHE_ENTRIES) {
         const oldest = analysisCache.keys().next().value;
@@ -125,7 +140,7 @@ export async function getAudioAnalysis(uri) {
             const res = await authenticatedFetch(url);
             if (!res) return null;
             if (res.status === 404) {
-                notFoundCache.set(trackId, Date.now() + NOT_FOUND_TTL_MS);
+                rememberNotFound(trackId);
                 return null;
             }
             if (!res.ok) return null;

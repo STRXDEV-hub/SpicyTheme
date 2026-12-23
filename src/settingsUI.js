@@ -27,15 +27,17 @@ const ICON_TAB_UI = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"
 
 const VERSION_LABEL = typeof __SD_VERSION__ !== "undefined" ? `v${__SD_VERSION__}` : "v1.2.0";
 
-function formatStatusText(status) {
+export function formatStatusText(status) {
     if (!status) return "Initializing…";
+    // A failed WebGL init reports effective bgMode "static"; check the error
+    // reason first so the fallback is not mislabelled as a normal Static mode.
+    if (status.suspended && status.suspendReasons?.includes("error")) return "Fallback • Static";
     if (status.bgMode === "off") return "Background Off";
     if (status.bgMode === "color") return "Color Wash Active";
     if (status.bgMode === "static") return "Static Blur Active";
     if (status.suspended) {
-        if (status.suspendReasons.includes("spicy-lyrics")) return "Paused • Spicy Lyrics";
-        if (status.suspendReasons.includes("hidden")) return "Paused • Hidden";
-        if (status.suspendReasons.includes("error")) return "Fallback • Static";
+        if (status.suspendReasons?.includes("spicy-lyrics")) return "Paused • Spicy Lyrics";
+        if (status.suspendReasons?.includes("hidden")) return "Paused • Hidden";
         return "Paused";
     }
     const motion = status.musicReactive
@@ -544,6 +546,22 @@ export function createSettingsUI({ store, getStatus }) {
         }
     }
 
+    function ensureMounted() {
+        const pill = document.getElementById("sd-topbar-pill");
+        if (
+            pill?.isConnected &&
+            pill.querySelector("#sd-topbar-settings-btn") &&
+            pill.querySelector("#sd-topbar-zen-btn")
+        ) {
+            return true;
+        }
+        // Spotify's React shell can replace topbar children on navigation or
+        // layout changes; remount immediately instead of waiting for History.
+        mountRetries = 0;
+        scheduleTopbarMount();
+        return false;
+    }
+
     function registerSpicetifyMenu() {
         try {
             const Menu = globalThis.Spicetify?.Menu;
@@ -593,6 +611,7 @@ export function createSettingsUI({ store, getStatus }) {
 
     return {
         init,
+        ensureMounted,
         open,
         close,
         toggle,

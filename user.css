@@ -259,6 +259,15 @@ body {
     z-index: 1;
 }
 
+/* ── Hide Sponsored Home Ad Banners ─────────────────────────────────────── */
+
+[data-testid="home-ads-container"],
+[data-testid="home-ad-card"],
+[data-testid="ad-card"],
+[data-testid="ad-banner"] {
+    display: none !important;
+}
+
 /* ── Kill Home Red Header & All Opaque Entity/Playlist Washes ────────────── */
 
 div.main-home-homeHeader,

@@ -28,6 +28,9 @@ const PROBE_DELAYS_MS = [60, 180, 450, 900];
 const STALE_COVER_GUARD_MS = 650;
 const DOM_FALLBACK_AFTER_MS = 180;
 const WATCHER_INTERVAL_MS = 1500;
+const MOTION_RETRY_MS = 15000;
+const YEAR_LINE_GUARD_MS = 40;
+const YEAR_LINE_BAR_SELECTOR = '[data-testid="now-playing-bar"]';
 
 function waitForSpotify(cb) {
     if (
@@ -52,7 +55,9 @@ function boot() {
     let appliedCoverUrl = "";
     let appliedYearLineKey = "";
     let accentResolvedForUri = "";
-    let motionLoadedForUri = "";
+    let motionAttemptUri = "";
+    let motionFailedUri = "";
+    let motionRetryAt = 0;
 
     let previousTrackCoverUrl = "";
     let previousTrackAlbumUri = "";
@@ -61,6 +66,9 @@ function boot() {
 
     let spicyLyricsVisible = false;
     let settingsUI = null;
+    let yearLineObserver = null;
+    let yearLineObserverTarget = null;
+    let yearLineGuardTimer = null;
 
     applySettingsToDom(store.get(), document.documentElement);
     document.documentElement.style.setProperty("--warning_message", " ");
@@ -203,11 +211,58 @@ function boot() {
     async function loadMotionForTrack(uri) {
         if (!store.get().musicReactive || !uri || !uri.startsWith("spotify:track:")) {
             background.setTrackMotion(null);
-            return;
+            return false;
         }
         const data = await getAudioAnalysis(uri);
-        if (uri !== activeTrackUri) return;
+        if (uri !== activeTrackUri) return Boolean(data);
+        if (!store.get().musicReactive) {
+            background.setTrackMotion(null);
+            return false;
+        }
         background.setTrackMotion(data ? new TrackMotion(data) : null);
+        return Boolean(data);
+    }
+
+    function requestMotionForTrack(uri) {
+        if (!uri || !uri.startsWith("spotify:track:")) return;
+        motionAttemptUri = uri;
+        motionFailedUri = "";
+        motionRetryAt = Date.now() + MOTION_RETRY_MS;
+        loadMotionForTrack(uri)
+            .then((ok) => {
+                if (uri !== activeTrackUri) return;
+                if (ok) {
+                    motionRetryAt = 0;
+                } else {
+                    // Transient auth/network errors must not disable music-reactivity
+                    // for the rest of the track; 404s are covered by the TTL cache.
+                    motionFailedUri = uri;
+                    motionRetryAt = Date.now() + MOTION_RETRY_MS;
+                }
+            })
+            .catch(() => {
+                if (uri === activeTrackUri) {
+                    motionFailedUri = uri;
+                    motionRetryAt = Date.now() + MOTION_RETRY_MS;
+                }
+            });
+    }
+
+    function ensureYearLineGuard() {
+        enhancements.ensureYearLineMounted();
+        if (typeof MutationObserver !== "function") return;
+        const bar = document.querySelector(YEAR_LINE_BAR_SELECTOR);
+        if (!bar || bar === yearLineObserverTarget) return;
+        if (yearLineObserver) yearLineObserver.disconnect();
+        yearLineObserverTarget = bar;
+        yearLineObserver = new MutationObserver(() => {
+            if (yearLineGuardTimer) return;
+            yearLineGuardTimer = setTimeout(() => {
+                yearLineGuardTimer = null;
+                enhancements.ensureYearLineMounted();
+            }, YEAR_LINE_GUARD_MS);
+        });
+        yearLineObserver.observe(bar, { childList: true, subtree: true });
     }
 
     function syncPlaybackState(overrideState = null) {
@@ -224,7 +279,11 @@ function boot() {
             activeTrackUri = info.uri;
             activeAlbumUri = info.albumUri;
             accentResolvedForUri = "";
-            motionLoadedForUri = "";
+            motionAttemptUri = "";
+            motionFailedUri = "";
+            motionRetryAt = 0;
+            // Never let the previous track's envelope drive a new track / ad.
+            background.setTrackMotion(null);
             scheduleHydrationProbes();
         } else if (info.albumUri) {
             activeAlbumUri = info.albumUri;
@@ -268,6 +327,7 @@ function boot() {
             appliedYearLineKey = yearLineKey;
             enhancements.updateForTrack(info, { pulse: trackChanged });
         }
+        ensureYearLineGuard();
 
         if (info.uri && accentResolvedForUri !== info.uri) {
             const reqUri = info.uri;
@@ -280,9 +340,19 @@ function boot() {
                 .catch(() => {});
         }
 
-        if (info.uri && motionLoadedForUri !== info.uri) {
-            motionLoadedForUri = info.uri;
-            loadMotionForTrack(info.uri).catch(() => {});
+        const wantsMotion =
+            store.get().musicReactive && Boolean(info.uri) && info.uri.startsWith("spotify:track:");
+        if (wantsMotion) {
+            if (
+                motionAttemptUri !== info.uri ||
+                (motionFailedUri === info.uri && now >= motionRetryAt)
+            ) {
+                requestMotionForTrack(info.uri);
+            }
+        } else {
+            // Ads / podcasts / local files / disabled reactivity must not keep
+            // the previous track's envelope active.
+            background.setTrackMotion(null);
         }
     }
 
@@ -298,7 +368,7 @@ function boot() {
         settingsUI.syncControls(next);
         syncSpicyLyricsSuspend();
         if (next.musicReactive && activeTrackUri) {
-            loadMotionForTrack(activeTrackUri).catch(() => {});
+            requestMotionForTrack(activeTrackUri);
         } else if (!next.musicReactive) {
             background.setTrackMotion(null);
         }
@@ -338,10 +408,14 @@ function boot() {
 
     // Lightweight safety-net poll (skips when hidden; exits in <0.01ms when unchanged).
     setInterval(() => {
-        if (!document.hidden) syncPlaybackState(null);
+        if (document.hidden) return;
+        settingsUI?.ensureMounted?.();
+        syncPlaybackState(null);
+        ensureYearLineGuard();
     }, WATCHER_INTERVAL_MS);
 
     syncPlaybackState(null);
+    ensureYearLineGuard();
 
     globalThis.SpicyTheme = {
         version: VERSION,

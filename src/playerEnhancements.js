@@ -3,8 +3,8 @@
  * album/year line enhancer, and track-swap animation pulse.
  */
 
-const YEAR_LINE_HOSTS = [
-    '[data-testid="now-playing-widget-v2-byline"]',
+const BYLINE_SELECTOR = '[data-testid="now-playing-widget-v2-byline"]';
+const LEGACY_YEAR_LINE_HOSTS = [
     '[data-testid="now-playing-widget"]',
     ".main-trackInfo-container:not(#upcomingSongDiv)"
 ];
@@ -18,6 +18,7 @@ const DOM_COVER_SELECTORS = [
 
 const albumInfoCache = new Map();
 const MAX_ALBUM_CACHE = 80;
+const YEAR_RETRY_DELAYS_MS = [1500, 5000, 15000];
 
 export function getPlaybackState(overrideState = null) {
     if (overrideState && typeof overrideState === "object") {
@@ -116,7 +117,7 @@ export function getCoverInfo(overrideState = null) {
     const albumUri = item?.album?.uri ?? meta.album_uri ?? "";
     const albumTitle = item?.album?.name ?? meta.album_title ?? "";
     return {
-        uri: item?.uri ?? albumUri ?? "",
+        uri: item?.uri || albumUri || "",
         albumUri,
         albumTitle,
         coverUrl: extractCoverUrlFromItem(item),
@@ -146,92 +147,218 @@ function findTrackTextColumn(host) {
     return host;
 }
 
-function resolveYearLineHost() {
-    for (const sel of YEAR_LINE_HOSTS) {
-        const el = document.querySelector(sel);
-        if (el) return el;
+/**
+ * Resolves where the album/year line should live.
+ * Spotify 1.3.x's `now-playing-widget-v2-byline` is a <span> containing one or
+ * more artist links. Appending a <div> inside its first child breaks multi-artist
+ * layout and gets wiped by React on every track change. Instead mount right after
+ * the whole byline overlay (inside its block container) so it sits on its own
+ * line under all artists.
+ */
+function resolveYearLineTarget() {
+    const byline = document.querySelector(BYLINE_SELECTOR);
+    if (byline) {
+        const overlay =
+            typeof byline.closest === "function" ? byline.closest(".main-trackInfo-overlay") : null;
+        if (overlay?.parentElement) {
+            return { container: overlay.parentElement, after: overlay };
+        }
+        if (byline.parentElement) {
+            return { container: byline.parentElement, after: byline };
+        }
+    }
+    // Ads / podcast states can temporarily omit the artist byline while the
+    // track-info overlay remains mounted; keep the line available there.
+    const overlay = document.querySelector(".main-trackInfo-overlay");
+    if (overlay?.parentElement) {
+        return { container: overlay.parentElement, after: overlay };
+    }
+    for (const sel of LEGACY_YEAR_LINE_HOSTS) {
+        const host = document.querySelector(sel);
+        if (host) return { container: findTrackTextColumn(host), after: null };
     }
     return null;
 }
 
-async function fetchAlbumDate(albumUri) {
+function extractYear(value) {
+    const year = String(value || "").slice(0, 4);
+    return /^\d{4}$/.test(year) ? year : "";
+}
+
+function getAccessToken() {
+    try {
+        const sp = globalThis.Spicetify;
+        const authState = sp?.Platform?.AuthorizationAPI?.getState?.();
+        const token = authState?.token?.accessToken || authState?.accessToken;
+        if (typeof token === "string" && token.length > 0) return token;
+    } catch {
+        /* ignore */
+    }
+    try {
+        const token = globalThis.Spicetify?.Platform?.Session?.accessToken;
+        if (typeof token === "string" && token.length > 0) return token;
+    } catch {
+        /* ignore */
+    }
+    return null;
+}
+
+async function resolveAlbumDate(albumUri) {
+    const id = albumUri.split(":")[2];
+    try {
+        const sp = globalThis.Spicetify;
+        if (sp?.GraphQL?.Request && sp?.GraphQL?.Definitions?.getAlbum) {
+            const res = await sp.GraphQL.Request(sp.GraphQL.Definitions.getAlbum, {
+                uri: albumUri,
+                locale: "",
+                offset: 0,
+                limit: 1
+            });
+            const year = extractYear(res?.data?.albumUnion?.date?.isoString);
+            if (year) return year;
+        }
+    } catch {
+        /* ignore */
+    }
+    try {
+        if (id && globalThis.Spicetify?.CosmosAsync?.get) {
+            const res = await globalThis.Spicetify.CosmosAsync.get(`https://api.spotify.com/v1/albums/${id}`);
+            const year = extractYear(res?.release_date);
+            if (year) return year;
+        }
+    } catch {
+        /* ignore */
+    }
+    // Direct Web API fallback for sessions where Spicetify's GraphQL/Cosmos
+    // wrapper has not finalized yet (Platform token is still available).
+    try {
+        const token = getAccessToken();
+        if (id && token) {
+            const res = await fetch(`https://api.spotify.com/v1/albums/${encodeURIComponent(id)}`, {
+                headers: { Accept: "application/json", Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const json = await res.json();
+                const year = extractYear(json?.release_date);
+                if (year) return year;
+            }
+        }
+    } catch {
+        /* ignore */
+    }
+    return "";
+}
+
+export async function fetchAlbumDate(albumUri) {
     if (!albumUri || !albumUri.includes("spotify:album:")) return "";
-    if (albumInfoCache.has(albumUri)) return albumInfoCache.get(albumUri);
+    const cached = albumInfoCache.get(albumUri);
+    if (cached) return cached;
 
-    const task = (async () => {
-        try {
-            const sp = globalThis.Spicetify;
-            if (sp?.GraphQL?.Request && sp?.GraphQL?.Definitions?.getAlbum) {
-                const res = await sp.GraphQL.Request(sp.GraphQL.Definitions.getAlbum, {
-                    uri: albumUri,
-                    locale: "",
-                    offset: 0,
-                    limit: 1
-                });
-                const iso = res?.data?.albumUnion?.date?.isoString;
-                if (iso) {
-                    const year = String(iso).slice(0, 4);
-                    if (/^\d{4}$/.test(year)) return year;
-                }
-            }
-        } catch {
-            /* ignore */
-        }
-        try {
-            const id = albumUri.split(":")[2];
-            if (id && globalThis.Spicetify?.CosmosAsync?.get) {
-                const res = await globalThis.Spicetify.CosmosAsync.get(`https://api.spotify.com/v1/albums/${id}`);
-                const rel = res?.release_date;
-                if (rel) {
-                    const year = String(rel).slice(0, 4);
-                    if (/^\d{4}$/.test(year)) return year;
-                }
-            }
-        } catch {
-            /* ignore */
-        }
-        return "";
-    })();
-
+    const task = resolveAlbumDate(albumUri);
     if (albumInfoCache.size >= MAX_ALBUM_CACHE) {
         const oldest = albumInfoCache.keys().next().value;
         if (oldest !== undefined) albumInfoCache.delete(oldest);
     }
     albumInfoCache.set(albumUri, task);
-    return task;
+    const year = await task;
+    // Never memoize failures/empty results; a later retry can succeed once
+    // Spotify's wrapper or network recovers.
+    if (!year && albumInfoCache.get(albumUri) === task) albumInfoCache.delete(albumUri);
+    return year;
 }
 
 export function createPlayerEnhancements({ getSettings }) {
     let activeTrackUri = "";
     let pulseTimer = null;
+    let currentLineHtml = "";
+    let currentLineUri = "";
+    let retryTimer = null;
+    let yearFetchTimer = null;
+    let yearFetchToken = 0;
 
-    function removeYearLine() {
-        const el = document.getElementById("sd-track-year-line");
-        if (el) el.remove();
+    function cancelMountRetry() {
+        if (retryTimer) {
+            clearTimeout(retryTimer);
+            retryTimer = null;
+        }
     }
 
-    function renderYearLine(text, trackUri, retries = 0) {
-        if (!getSettings().showYearLine) {
-            removeYearLine();
-            return;
+    function cancelYearFetch() {
+        if (yearFetchTimer) {
+            clearTimeout(yearFetchTimer);
+            yearFetchTimer = null;
         }
-        if (trackUri !== activeTrackUri) return;
-        const host = resolveYearLineHost();
-        if (!host) {
-            if (retries < 12) setTimeout(() => renderYearLine(text, trackUri, retries + 1), 300);
-            return;
-        }
-        const column = findTrackTextColumn(host);
+        yearFetchToken++;
+    }
+
+    function removeYearLine() {
+        cancelMountRetry();
+        cancelYearFetch();
+        const el = document.getElementById("sd-track-year-line");
+        if (el) el.remove();
+        currentLineHtml = "";
+        currentLineUri = "";
+    }
+
+    function mountYearLine(html, trackUri) {
+        if (!getSettings().showYearLine || trackUri !== activeTrackUri) return false;
+        const target = resolveYearLineTarget();
+        if (!target?.container) return false;
         let node = document.getElementById("sd-track-year-line");
         if (!node) {
             node = document.createElement("div");
             node.id = "sd-track-year-line";
         }
-        if (node.parentElement !== column) {
-            column.appendChild(node);
+        if (
+            node.parentElement !== target.container ||
+            (target.after && node.previousElementSibling !== target.after)
+        ) {
+            if (target.after) target.after.insertAdjacentElement("afterend", node);
+            else target.container.appendChild(node);
         }
-        node.innerHTML = text;
-        node.style.display = text ? "" : "none";
+        if (node.innerHTML !== html) node.innerHTML = html;
+        node.style.display = html ? "" : "none";
+        currentLineHtml = html;
+        currentLineUri = trackUri;
+        return true;
+    }
+
+    function renderYearLine(text, trackUri, retriesLeft = 12) {
+        if (!getSettings().showYearLine) {
+            removeYearLine();
+            return;
+        }
+        if (trackUri !== activeTrackUri) return;
+        cancelMountRetry();
+        if (mountYearLine(text, trackUri)) return;
+        // Remember the pending line so the MutationObserver guard can mount it
+        // as soon as Spotify's UI inserts the host (e.g. during ad transitions).
+        currentLineHtml = text;
+        currentLineUri = trackUri;
+        if (retriesLeft > 0) {
+            retryTimer = setTimeout(() => {
+                retryTimer = null;
+                renderYearLine(text, trackUri, retriesLeft - 1);
+            }, 300);
+        }
+    }
+
+    // Re-attach the line after Spotify's React render replaced or moved the
+    // now-playing text nodes. Cheap no-op when the line is already in place.
+    function ensureYearLineMounted() {
+        if (!getSettings().showYearLine || !currentLineHtml || currentLineUri !== activeTrackUri) return;
+        const node = document.getElementById("sd-track-year-line");
+        if (node?.isConnected) {
+            const target = resolveYearLineTarget();
+            if (
+                target?.container &&
+                node.parentElement === target.container &&
+                (!target.after || node.previousElementSibling === target.after)
+            ) {
+                return;
+            }
+        }
+        mountYearLine(currentLineHtml, activeTrackUri);
     }
 
     function triggerTrackSwapPulse() {
@@ -254,6 +381,8 @@ export function createPlayerEnhancements({ getSettings }) {
             return;
         }
 
+        cancelYearFetch();
+
         if (coverInfo.isAd) {
             renderYearLine("<span>Advertisement</span>", coverInfo.uri);
             return;
@@ -274,10 +403,28 @@ export function createPlayerEnhancements({ getSettings }) {
         renderYearLine(`<span>${title}</span>`, coverInfo.uri);
 
         if (coverInfo.albumUri && !coverInfo.isLocal) {
-            fetchAlbumDate(coverInfo.albumUri).then((year) => {
-                if (!year || coverInfo.uri !== activeTrackUri || !getSettings().showYearLine) return;
-                renderYearLine(`<span>${title}</span><span class="sd-year-dot"> • </span><span>${year}</span>`, coverInfo.uri);
-            });
+            const reqUri = coverInfo.uri;
+            const reqAlbumUri = coverInfo.albumUri;
+            const token = yearFetchToken;
+            const tryFetch = (attempt) => {
+                fetchAlbumDate(reqAlbumUri).then((year) => {
+                    if (token !== yearFetchToken || reqUri !== activeTrackUri || !getSettings().showYearLine) return;
+                    if (year) {
+                        renderYearLine(
+                            `<span>${title}</span><span class="sd-year-dot"> • </span><span>${year}</span>`,
+                            reqUri
+                        );
+                        return;
+                    }
+                    if (attempt < YEAR_RETRY_DELAYS_MS.length) {
+                        yearFetchTimer = setTimeout(() => {
+                            yearFetchTimer = null;
+                            tryFetch(attempt + 1);
+                        }, YEAR_RETRY_DELAYS_MS[attempt]);
+                    }
+                });
+            };
+            tryFetch(0);
         }
     }
 
@@ -291,6 +438,7 @@ export function createPlayerEnhancements({ getSettings }) {
 
     return {
         updateForTrack,
+        ensureYearLineMounted,
         syncVisibility,
         dispose: () => {
             if (pulseTimer) clearTimeout(pulseTimer);

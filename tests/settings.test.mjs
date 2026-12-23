@@ -105,3 +105,20 @@ test("applySettingsToDom sets data attributes and CSS vars", () => {
     assert.equal(vars.get("--sd-bg-brightness"), "0.55");
     assert.equal(vars.get("--sd-vignette-opacity"), "0.3");
 });
+
+test("sanitizeSettings treats null and empty numeric values as missing, not zero", () => {
+    const clean = sanitizeSettings({
+        blurPasses: null,
+        saturation: "",
+        brightness: null,
+        vignette: "",
+        motionIntensity: null,
+        fpsCap: null
+    });
+    assert.equal(clean.blurPasses, DEFAULT_SETTINGS.blurPasses);
+    assert.equal(clean.saturation, DEFAULT_SETTINGS.saturation);
+    assert.equal(clean.brightness, DEFAULT_SETTINGS.brightness);
+    assert.equal(clean.vignette, DEFAULT_SETTINGS.vignette);
+    assert.equal(clean.motionIntensity, DEFAULT_SETTINGS.motionIntensity);
+    assert.equal(clean.fpsCap, DEFAULT_SETTINGS.fpsCap);
+});
